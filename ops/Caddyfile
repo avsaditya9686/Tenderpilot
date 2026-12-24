@@ -1,0 +1,11 @@
+demo.example.org {
+    basic_auth {
+        aditya REPLACE_WITH_HASH
+    }
+    @write not method GET HEAD
+    respond @write 405
+    redir / /ui/
+    reverse_proxy 127.0.0.1:8000 {
+        header_up -Authorization
+    }
+}

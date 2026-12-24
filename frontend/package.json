@@ -1,0 +1,19 @@
+{
+  "name": "tenderpilot-demo",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit --strict --types react,react-dom --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 main.tsx && esbuild main.tsx --jsx=automatic --bundle --minify --outfile=dist/app.js && cp index.html dist/",
+    "test": "node --test search.test.mjs",
+    "private": "tsc --noEmit --strict --types react,react-dom --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 private.tsx && esbuild private.tsx --jsx=automatic --bundle --minify --outfile=private-dist/app.js && cp private.html private-dist/index.html"
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "esbuild": "0.25.12"
+  }
+}

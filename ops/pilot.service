@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the approved TenderPilot release
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/pilot
+ExecStart=/bin/bash /opt/pilot/ops/release.sh
+TimeoutStartSec=10min

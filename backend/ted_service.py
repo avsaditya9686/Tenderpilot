@@ -36,7 +36,7 @@ async def search_german_tenders(limit: int = 5):
     payload = {
         "query": (
             "buyer-country=DEU "
-            "AND publication-date>=20260101 "
+            "AND (classification-cpv=72* OR classification-cpv=48*) "
             "SORT BY publication-date DESC"
         ),
         "fields": TED_FIELDS,

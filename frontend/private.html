@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TenderPilot · Procurement desk</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f3f5f8;
+        color: #12283b;
+        font: 15px/1.55 system-ui;
+      }
+      header,
+      nav,
+      form,
+      .line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header {
+        background: #10273b;
+        color: white;
+        padding: 17px 5%;
+        font-size: 18px;
+      }
+      header b {
+        margin-right: auto;
+      }
+      header span {
+        color: #75ebc7;
+      }
+      main {
+        width: 91%;
+        max-width: 1380px;
+        margin: 28px auto;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 12px;
+      }
+      h1 {
+        letter-spacing: -1.3px;
+        font-size: 32px;
+      }
+      h2 {
+        font-size: 20px;
+        line-height: 1.35;
+      }
+      small,
+      label {
+        color: #516479;
+        font-size: 13px;
+        display: block;
+      }
+      input,
+      select,
+      button,
+      summary {
+        font: inherit;
+        cursor: pointer;
+      }
+      input,
+      select,
+      button {
+        padding: 10px 14px;
+        border-radius: 7px;
+        border: 1px solid #cad4de;
+        max-width: 100%;
+      }
+      input {
+        flex: 1;
+        min-width: 120px;
+        cursor: text;
+      }
+      button {
+        background: white;
+        color: #123348;
+        font-weight: 600;
+      }
+      button:hover,
+      button.active {
+        background: #e3f7f1;
+        border-color: #158773;
+      }
+      button.primary {
+        background: #006956;
+        color: white;
+        border-color: #006956;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      article,
+      aside,
+      details {
+        padding: 20px;
+        border: 1px solid #dae1e8;
+        background: white;
+        border-radius: 12px;
+        min-width: 0;
+        margin: 16px 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+        gap: 20px;
+      }
+      .list {
+        max-height: 74vh;
+        overflow: auto;
+      }
+      .list button {
+        width: 100%;
+        text-align: left;
+        margin: 4px 0;
+      }
+      .list small {
+        font-weight: 400;
+        margin: 5px 0;
+      }
+      aside {
+        padding: 12px;
+      }
+      article {
+        overflow-wrap: anywhere;
+      }
+      section {
+        border-top: 1px solid #e0e7ed;
+        margin-top: 20px;
+        padding-top: 18px;
+      }
+      summary,
+      a {
+        color: #006956;
+        font-weight: 600;
+      }
+      blockquote {
+        font-size: 14px;
+        border-left: 3px solid #13947b;
+        background: #f1f8f7;
+        padding: 12px;
+        margin: 10px 0;
+        white-space: pre-wrap;
+      }
+      .login {
+        max-width: 475px;
+        margin: 12vh auto;
+        padding: 34px;
+      }
+      .error {
+        color: #91361b;
+        background: #fff2e8;
+        padding: 10px;
+        border-radius: 6px;
+      }
+      @media (max-width: 800px) {
+        .grid {
+          display: block;
+        }
+        .list {
+          max-height: 32vh;
+        }
+        header {
+          font-size: 15px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/ui/app.js"></script>
+  </body>
+</html>
