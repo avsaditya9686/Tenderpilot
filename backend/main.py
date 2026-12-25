@@ -95,7 +95,7 @@ def get_all_tenders(
 ):
 
     statement = select(Tender).order_by(
-        Tender.publication_date.desc().nullslast()
+        Tender.publication_date.desc().nullslast(), Tender.id.desc()
     )
 
     return db.scalars(statement).all()
@@ -154,7 +154,7 @@ def search_tenders(
     statement = (
         statement
         .order_by(
-            Tender.publication_date.desc().nullslast()
+            Tender.publication_date.desc().nullslast(), Tender.id.desc()
         )
         .offset(skip)
         .limit(limit)
