@@ -14,7 +14,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from backend.main import app
 from backend.database import get_db
 from backend.models import Company, Tender, Document
-from backend.workspace_models import Run
+from backend.workspace_models import Run, NoticeSource
 from backend.evidence import ROOT, ingest, retrieve, chunks, cite
 from backend.ted_sync import sync_german_tenders
 from backend.telemetry import setup
@@ -89,11 +89,19 @@ def save(data: Profile, db: Session = Depends(get_db)):
 
 
 @app.post("/sync")
-async def sync():
+async def sync(
+    pages: int = Query(3, ge=1, le=10), start_page: int = Query(1, ge=1, le=1000)
+):
     try:
-        return await sync_german_tenders(30)
+        return await sync_german_tenders(30, pages, start_page)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "TED unavailable") from exc
+
+
+@app.get("/cases/{tid}/source")
+def provenance(tid: int, db: Session = Depends(get_db)):
+    row = db.get(NoticeSource, tid)
+    return row.metadata_json if row else {}
 
 
 @app.post("/cases/{tid}/pdf")
@@ -142,7 +150,15 @@ def ask(
                 json={
                     "model": os.environ["OLLAMA_MODEL"],
                     "stream": False,
-                    "format": "json",
+                    "options": {"temperature": 0},
+                    "format": {
+                        "type": "object",
+                        "properties": {
+                            "quote": {"type": "string"},
+                            "id": {"type": "integer"},
+                        },
+                        "required": ["quote", "id"],
+                    },
                     "messages": [
                         {
                             "role": "system",
@@ -175,6 +191,8 @@ def snapshot(db, tid):
     c = require(db, Company, 1)
     return {
         "title": tender.title,
+        "source": provenance(tid, db),
+        "partial": any(d.processing_status == "partial" for d in tender.documents),
         "company": c.name,
         "skills": [v.strip() for v in c.capabilities.split(",") if v.strip()],
         "evidence": [cite(row) for row in chunks(db, tid)],
@@ -198,6 +216,8 @@ def history(tid: int, db: Session = Depends(get_db)):
         dict(
             id=r.id,
             status=r.status,
+            stage=r.stage,
+            attempts=r.attempts,
             report=r.report,
             decision=r.decision,
             created=r.created_at,
@@ -252,6 +272,7 @@ def report(rid: int, db: Session = Depends(get_db)):
     r = require(db, Run, rid)
     return dict(
         id=rid,
+        stage=r.stage,
         status=r.status,
         report=r.report,
         decision=r.decision,
@@ -263,6 +284,8 @@ def report(rid: int, db: Session = Depends(get_db)):
 def decide(rid: int, data: Decision, db: Session = Depends(get_db)):
     r = current(db, rid)
     if data.outcome == "bid":
+        if r.snapshot.get("partial"):
+            raise HTTPException(409, "Resolve unreadable pages first")
         checks = r.report["eligibility"]
         if not checks or any(
             c["status"] != "met"

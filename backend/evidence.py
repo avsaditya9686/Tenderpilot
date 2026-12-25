@@ -26,7 +26,9 @@ def ingest(db, tender_id, name, data):
                 text = page.get_text().strip()
                 if not text and os.getenv("TESSDATA_PREFIX"):
                     text = page.get_text(
-                        textpage=page.get_textpage_ocr(language="deu+eng", full=True)
+                        textpage=page.get_textpage_ocr(
+                            language="deu+eng", full=True, dpi=180
+                        )
                     )
                 pages.append(text.replace("\x00", "").strip())
     except (RuntimeError, ValueError, pymupdf.FileDataError) as exc:

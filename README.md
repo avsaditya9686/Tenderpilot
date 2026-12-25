@@ -72,7 +72,7 @@ flowchart LR
   H --> PG
 ```
 
-The worker stores input and output per run, retries exceptions up to three times and replays the whole assessment after a crash. The database lock is held during this local computation. Failed runs can be retried by creating another version. There are no per-node checkpoints. The latest 20 versions appear in the desk. Retrieve an older version with authenticated GET /runs/{id}/report.
+The worker commits progress after parallel extraction and after eligibility checks. Citation validation and recommendation routing finish in one transaction. A crash releases the row lock and another worker can resume at the last completed stage. Three caught failures mark a run as failed. The dashboard shows the stage, attempt count and latest 20 versions. Retrieve older versions with authenticated GET /runs/{id}/report. Reassess older open reports after upgrading because their snapshots lack source and page completeness metadata.
 
 The optional foreground scheduler is `ops/sync-loop.sh` every six hours. Point a trusted local MCP client's stdio command to the absolute path of `ops/private` with argument `mcp_server`. Its three read-only tools can see the whole organisation. Set PILOT_TRACE=1 before starting the API and worker for local OpenTelemetry console spans. Treat traces as sensitive.
 
@@ -91,12 +91,19 @@ ops/restore-check.sh
 
 The browser test writes to a temporary SQLite database, PDF directory and independent Qdrant collection. Set RECORD_DEMO=1 to record the synthetic walkthrough with keyword search in storage/tenderpilot-demo.webm. The backup drill restores the synthetic PostgreSQL database into a temporary database, checks the tender count and keeps the archive under storage/backups. A private backup must also preserve storage/private, database credentials and the private database. Test upgrades on a copy first. The initial Alembic adoption migration assumes the existing core schema matches the models.
 
+### Optional local checks
+
+Run `ops/ocr.sh` to download checksum-verified German and English language data, then restart the private application. With the workspace environment active, run `PYTHONPATH=. python tests/local_intelligence.py` for a synthetic mixed PDF. Prefix that command with `OLLAMA_MODEL=llama3.2:latest` to test an installed local Ollama model. Set the same variable when starting the API to enable quote selection.
+
+Pause private writes and run `ops/private-restore-check.sh` before an upgrade. It archives PostgreSQL and PDF files under ignored `storage/backups`, restores to a new database, runs migrations on that copy and compares row counts and PDF hashes. It removes the temporary database while retaining the local archive. Store a protected copy off the machine separately. This drill does not rebuild Qdrant.
+
 See [evaluation](docs/evaluation.md) and [release operations](docs/release.md).
 
 ## Limits
 
-* TED sync reads one page of 30 notices for German buyers in CPV 48 and 72. It skips known publication IDs. This can miss changes and older opportunities. The earliest returned lot date is a date-only hint, stored at Berlin midnight. Check precise deadlines and amendments on TED.
-* PDF text extraction can miss tables and images. OCR needs compatible English and German tessdata via TESSDATA_PREFIX and remains unverified. Only upload trusted files. There is no hardened parser sandbox or malware scanner.
-* Semantic search indexes on demand. Matching and mandatory clause extraction use deterministic rules. Answers default to retrieved text. Optional OLLAMA_MODEL selects an exact quote through a local Ollama server and has not been tested here. No paid API is required.
+* TED sync requests three batches of 30 German IT notices by default. Authenticated analysts can set `POST /sync?pages=5&start_page=1` for up to ten batches. Starting at page one uses a cursor for multiple batches. Later starting pages use numbered pagination, which can overlap when notices share a publication date. Each sync refreshes recognised TED records, preserves amendment references and skips unchanged entries. This is a bounded window. Check older notices and amendments directly on TED.
+* A Berlin deadline appears only for one date and one time with an explicit offset and no more than one lot. Verify the deadline in the original notice. TED search can flatten several lots into separate lists.
+* PDF extraction can miss images on pages that already have text and can lose table structure. OCR runs on textless pages when installed. Incomplete extraction blocks a bid decision. Upload trusted PDFs only. There is no hardened parser sandbox or malware scanner.
+* Semantic search indexes on demand. Requirement extraction uses deterministic rules. Answers default to retrieved text. Optional local Ollama selects an exact quote. The API rejects quotes absent from the selected passage. This checks verbatim support, not relevance. No paid API is required.
 * Qdrant is loopback-only and stores vectors in a local volume. Private PostgreSQL stores sensitive text, company records and report history. The private app is outside the release image. Never expose its ports publicly.
 * The demo API permits local test writes. The optional Caddy configuration restricts remote access to authenticated reads. Keep it synthetic.

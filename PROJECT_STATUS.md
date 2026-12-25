@@ -1,6 +1,6 @@
 # TenderPilot DE — project handoff
 
-**24 December 2026** · Branch `feature/first-deployment` · Implementation `6b2bb59`
+**25 December 2026** · [Pull request #1](https://github.com/avsaditya9686/Tenderpilot/pull/1) · [Adithya’s checklist](adithya%20pending%2024.md)
 
 The local pilot supports an analyst and a reviewer from tender discovery through a recorded decision. Cloud deployment and production validation remain open. No workflow submits a bid.
 
@@ -18,17 +18,18 @@ The local pilot supports an analyst and a reviewer from tender discovery through
 
 ## What we verified locally
 
-- Imported 30 TED notices. A repeat sync skipped all 30 duplicates.
-- Passed seven backend tests, the frontend query test, both React builds and the Docker database smoke test.
+- The private database contained 123 distinct notices after testing several windows. Repeating the three-batch cursor sync skipped all 90 returned notices.
+- A synthetic PDF with German and English scans passed OCR. Local Llama 3.2 returned an exact English quote. A separate API test rejected an invented quote.
+- Passed 11 backend tests, including recovery from a saved stage, bounded failures, partial-page blocking and repeat decision rejection. The frontend query test, both React builds and the Docker database smoke test passed.
 - Verified browser search and private login. In a disposable workspace, uploaded a synthetic PDF, retrieved a German clause on page two, reassessed with evidence and recorded a reviewer decision.
 - Verified MCP tool discovery and tender lookup. Restored a demo backup into a temporary database and confirmed the tender count.
 - On the small development fixture, keyword search returned the expected page for 8 of 8 queries. Rules found 5 of 5 mandatory clauses after tuning on those examples. Accuracy on unseen tenders remains unmeasured.
 
 ## Pending from Aditya
 
-### Now — GitHub access
+### Before merging
 
-- [ ] Authenticate a GitHub account with permission to push branches and workflow files to [avsaditya9686/Tenderpilot](https://github.com/avsaditya9686/Tenderpilot). Skip this step if the branch is already visible on GitHub. Keep passwords and tokens out of chat and Git.
+- [x] GitHub access verified. The feature branch is published and the pull request is open.
 - [ ] Review the feature branch and approve merging after the GitHub checks pass. Confirm Actions and GitHub Container Registry package permissions are enabled.
 
 ### After the checks pass — deployment
@@ -44,8 +45,8 @@ The local pilot supports an analyst and a reviewer from tender discovery through
 
 ## Engineering work still open
 
-- Run GitHub CI and the image scan, verify the approved registry digest, deploy the synthetic demo and exercise server rollback and recovery. Local restore testing covered only the demo database.
-- Validate OCR and optional model-assisted quote selection. Expand TED pagination and amendment handling. Confirm lot-specific deadlines on TED.
+- Check the latest [GitHub checks](https://github.com/avsaditya9686/Tenderpilot/pull/1/checks) before approving the merge. After approval, verify the published image digest, deploy the synthetic demo and rehearse server rollback and recovery. The private database restore and migration passed with 123 tenders but no uploaded files or runs.
+- Validate complex tables and mixed-content pages, independently evaluate model answers, and confirm amendments and ambiguous lot deadlines against original notices.
 - Evaluate retrieval, extraction, citations and latency on held-out documents. Add production monitoring, individual accounts, upload isolation and tested private backups before shared use.
 
 ## How to try it

@@ -13,6 +13,7 @@ set +a
 export DATABASE_URL="postgresql+psycopg://pilot_app:$APP_PASSWORD@127.0.0.1:55439/pilot"
 export QDRANT_URL=http://127.0.0.1:6339
 export HF_HUB_OFFLINE=1
+if [[ -s storage/tessdata/deu.traineddata && -s storage/tessdata/eng.traineddata ]]; then export TESSDATA_PREFIX="$PWD/storage/tessdata"; fi
 export PYTHON_DOTENV_DISABLED=1
 export PATH="$PWD/.workspace/bin:$PATH"
 case "$1" in
@@ -20,6 +21,6 @@ case "$1" in
  migrate) python -m alembic upgrade head ;;
  api) exec python -m uvicorn backend.private:app --port 8010 --no-access-log ;;
  worker|mcp_server) exec python -m "backend.$1" ;;
- sync) exec python -c 'import asyncio;from backend.ted_sync import sync_german_tenders;print(asyncio.run(sync_german_tenders(30)))' ;;
+ sync) exec python -c 'import asyncio;from backend.ted_sync import sync_german_tenders;print(asyncio.run(sync_german_tenders(30,pages=3)))' ;;
  *) echo "Usage: ops/private db|migrate|api|worker|sync|mcp_server"; exit 1 ;;
 esac

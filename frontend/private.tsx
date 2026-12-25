@@ -16,7 +16,25 @@ type Doc = {
   processing_status: string;
 };
 type Citation = { document: number; page: number; text: string };
+type Source = {
+  lots?: string[];
+  dates?: string[];
+  times?: string[];
+  amends?: string;
+  version?: number;
+};
+function berlin(value: string) {
+  return value
+    ? new Date(value).toLocaleString("en-GB", {
+        timeZone: "Europe/Berlin",
+        dateStyle: "medium",
+        timeStyle: "short",
+      }) + " Berlin"
+    : "Check TED";
+}
 type Run = {
+  stage: string;
+  attempts: number;
   id: number;
   status: string;
   company: string;
@@ -65,16 +83,19 @@ function save(blob: Blob, name: string) {
 }
 function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
   const base = "/cases/" + t.id;
+  const [source, setSource] = useState<Source>({});
   const [docs, D] = useState<Doc[]>([]),
     [runs, R] = useState<Run[]>([]),
     [error, E] = useState(""),
     [busy, B] = useState(false);
   const [answer, A] = useState<{ answer: string; sources: Citation[] }>();
   async function load() {
-    const [d, r] = await Promise.all([
+    const [d, r, metadata] = await Promise.all([
       request("/tenders/" + t.id + "/documents"),
       request(base + "/runs"),
+      request(base + "/source"),
     ]);
+    setSource(metadata);
     D(d);
     R(r);
   }
@@ -92,7 +113,7 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
   }
   useEffect(() => {
     void act(load);
-  }, []);
+  }, [t]);
   const r = runs[0];
   useEffect(() => {
     if (r?.status === "queued") {
@@ -119,7 +140,7 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
       <p>{t.contracting_authority}</p>
       <p>{t.description}</p>
       <p>
-        Deadline {t.submission_deadline?.slice(0, 10) || "unknown"} ·{" "}
+        Deadline {berlin(t.submission_deadline)} ·{" "}
         {t.source_url?.startsWith("https://ted.europa.eu/") && (
           <a target="_blank" rel="noreferrer" href={t.source_url}>
             Verify lots and time on TED ↗
@@ -127,6 +148,26 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
         )}
       </p>
       <section>
+        {source.amends && (
+          <p className="error">
+            Amendment to {source.amends}. Verify the revised terms on TED.
+          </p>
+        )}
+        {!!source.lots?.length && (
+          <details>
+            <summary>
+              TED lots ({source.lots.length}) · version{" "}
+              {source.version ?? "unknown"}
+            </summary>
+            <p>{source.lots.join(", ")}</p>
+            <p>Dates · {source.dates?.join(", ") || "Unavailable"}</p>
+            <p>Times · {source.times?.join(", ") || "Unavailable"}</p>
+            <small>
+              TED returns separate lists. Verify each lot’s deadline in the
+              source notice.
+            </small>
+          </details>
+        )}
         <h3>Source documents</h3>
         {docs.map((d) => (
           <p key={d.id}>
@@ -236,7 +277,13 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
             {runs.map((run, i) => (
               <details key={run.id} open={!i}>
                 <summary>
-                  Version {run.id} · {run.status} · {run.company}
+                  Version {run.id} · {run.status} · {run.company}{" "}
+                  {["queued", "failed"].includes(run.status) && (
+                    <span>
+                      {" "}
+                      · {run.stage} · attempt {run.attempts || 1}
+                    </span>
+                  )}
                 </summary>
                 {run.report && (
                   <>
@@ -497,7 +544,14 @@ function App() {
                   onClick={() =>
                     act(async () => {
                       const data = await request("/sync", "POST");
-                      M(data.inserted + " new notices");
+                      M(
+                        data.inserted +
+                          " new notices · " +
+                          data.updated +
+                          " refreshed · " +
+                          data.skipped +
+                          " skipped",
+                      );
                       await load();
                     })
                   }
@@ -533,7 +587,7 @@ function App() {
                     >
                       <small>
                         {t.contracting_authority} ·{" "}
-                        {t.submission_deadline?.slice(0, 10) || "No deadline"}
+                        {berlin(t.submission_deadline)}
                       </small>
                       {t.title}
                     </button>

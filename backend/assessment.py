@@ -16,13 +16,17 @@ class State(TypedDict, total=False):
     matching: list
     eligibility: list
     recommendation: str
+    resume: str
 
 
 def scan(state, pattern):
     results = []
+    seen = set()
     for c in state["evidence"]:
         for line in re.split(r"\n|(?<=[.!?])\s+", c["text"]):
-            if re.search(pattern, line, re.I):
+            key = (c["document"], c["page"], line.strip())
+            if key not in seen and re.search(pattern, line, re.I):
+                seen.add(key)
                 results.append({**c, "text": line.strip()})
     return results
 
@@ -147,8 +151,11 @@ def build():
     for name, fn in nodes.items():
         graph.add_node(name, traced(fn))
     parallel = ["requirements", "risks", "matching"]
-    for name in parallel:
-        graph.add_edge(START, name)
+    graph.add_conditional_edges(
+        START,
+        lambda s: parallel if s.get("resume", "extract") == "extract" else s["resume"],
+        parallel + ["eligibility", "validate"],
+    )
     graph.add_edge(parallel, "eligibility")
     graph.add_edge("eligibility", "validate")
     for key, message in messages.items():
@@ -164,3 +171,27 @@ workflow = build()
 def assess(snapshot):
     state = workflow.invoke(snapshot)
     return {k: v for k, v in state.items() if k not in snapshot}
+
+
+def advance(snapshot, checkpoint):
+    """Commit one stage at a time. Validation and routing share a transaction."""
+    stage = (checkpoint or {}).get("next", "extract")
+    prior = (checkpoint or {}).get("state", {})
+    state = {**snapshot, **prior, "resume": stage}
+    stream = workflow.stream(state, stream_mode="values")
+    try:
+        next(stream)  # input
+        result = next(stream)
+        if stage == "validate":
+            result = next(stream)
+    finally:
+        stream.close()
+    output = {k: v for k, v in result.items() if k not in snapshot and k != "resume"}
+    return {
+        "next": {
+            "extract": "eligibility",
+            "eligibility": "validate",
+            "validate": "review",
+        }[stage],
+        "state": output,
+    }

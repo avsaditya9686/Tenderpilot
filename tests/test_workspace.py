@@ -94,7 +94,7 @@ def test_review(client):
 def test_sync(client, monkeypatch):
     import asyncio
 
-    async def fake(limit):
+    async def fake(limit, page, cursor):
         return {
             "total": 1,
             "notices": [
@@ -142,3 +142,128 @@ def test_proof(client, status, expiry, expected):
     assert c.post(
         "/runs/2/decision", json=dict(outcome="bid", reason="verified")
     ).status_code == (200 if expected == "met" else 409)
+
+
+def test_sync_window(client, monkeypatch):
+    import asyncio, httpx
+
+    calls = []
+
+    async def fake(limit, page, cursor):
+        assert page is None
+        page = 2 if cursor else 1
+        calls.append(page)
+        if page == 2 and calls.count(2) == 1:
+            raise httpx.ConnectTimeout("transient")
+        return {
+            "total": 2,
+            "cursor": "next",
+            "notices": [
+                dict(
+                    notice_id=str(page),
+                    title="notice",
+                    source={
+                        "dates": ["2027-06-24+02:00"],
+                        "times": ["09:15:00+02:00"],
+                        "lots": ["A"] if page == 1 else ["A", "B"],
+                        "amends": "previous" if page == 2 else None,
+                    },
+                )
+            ],
+        }
+
+    monkeypatch.setattr("backend.ted_sync.search_german_tenders", fake)
+    assert asyncio.run(sync_german_tenders(1, 2))["inserted"] == 2
+    assert calls == [1, 2, 2]
+    client.headers["Authorization"] = "Bearer " + "a" * 40
+    assert "09:15" in client.get("/tenders/1").json()["submission_deadline"]
+    assert client.get("/tenders/2").json()["submission_deadline"] is None
+    assert client.get("/cases/2/source").json()["amends"] == "previous"
+    assert asyncio.run(sync_german_tenders(1, 2))["skipped"] == 2
+
+    async def fail(limit, page, cursor):
+        if cursor:
+            raise httpx.HTTPStatusError(
+                "bad",
+                request=httpx.Request("POST", "https://example.org"),
+                response=httpx.Response(400),
+            )
+        return {
+            "total": 2,
+            "cursor": "next",
+            "notices": [dict(notice_id="new", title="new")],
+        }
+
+    monkeypatch.setattr("backend.ted_sync.search_german_tenders", fail)
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(sync_german_tenders(1, 2))
+    assert not search_tenders("new")
+
+
+def start_run(client, partial=False):
+    client.headers["Authorization"] = "Bearer " + "a" * 40
+    client.post("/tenders", json={"title": "Demo"})
+    client.put("/profile", json={"name": "Example", "capabilities": "ISO"})
+    data = pdf("ISO is mandatory.", "" if partial else "Optional SLA.")
+    client.post("/cases/1/pdf?name=demo.pdf", content=data).raise_for_status()
+    client.post("/cases/1/runs").raise_for_status()
+
+
+def test_resume_and_failure_limit(client, monkeypatch):
+    from backend import worker
+
+    start_run(client)
+    assert worker.step() == 1
+    assert client.get("/runs/1/report").json()["stage"] == "eligibility"
+    original = worker.advance
+
+    def broken(snapshot, checkpoint):
+        assert checkpoint["next"] == "eligibility"
+        raise RuntimeError("transient")
+
+    monkeypatch.setattr(worker, "advance", broken)
+    worker.process()
+    monkeypatch.setattr(worker, "advance", original)
+    worker.process()
+    result = client.get("/runs/1/report").json()
+    assert result["attempts"] == 2 and result["status"] == "review"
+    assert result["report"]["verified"]
+    client.post("/cases/1/runs")
+    assert worker.step() == 2
+    monkeypatch.setattr(worker, "advance", broken)
+    for _ in range(3):
+        assert worker.process()
+    assert not worker.process()
+    assert client.get("/runs/2/report").json()["status"] == "failed"
+
+
+def test_partial_blocks_bid(client):
+    start_run(client, True)
+    process()
+    client.post(
+        "/runs/1/proofs", json=[dict(reference="certificate", status="met")]
+    ).raise_for_status()
+    process()
+    client.headers["Authorization"] = "Bearer " + "r" * 40
+    resp = client.post("/runs/2/decision", json=dict(outcome="bid", reason="reviewed"))
+    assert resp.status_code == 409 and "unreadable" in resp.json()["detail"]
+
+
+def test_reject_unverified_quote(client, monkeypatch):
+    import httpx
+
+    start_run(client)
+    monkeypatch.setenv("OLLAMA_MODEL", "test")
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *a, **kw: httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://localhost"),
+            json={"message": {"content": '{"quote":"invented","id":1}'}},
+        ),
+    )
+    assert (
+        client.get("/cases/1/ask?q=ISO&semantic=false").json()["answer"]
+        == "No verified quote"
+    )
