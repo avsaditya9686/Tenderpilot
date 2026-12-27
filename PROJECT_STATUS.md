@@ -1,8 +1,8 @@
 # TenderPilot DE — project handoff
 
-**25 December 2026** · [Pull request #1](https://github.com/avsaditya9686/Tenderpilot/pull/1) · [Adithya’s checklist](adithya%20pending%2024.md)
+**27 December 2026** · [Pull request #1](https://github.com/avsaditya9686/Tenderpilot/pull/1) · [Adithya’s checklist](adithya%20pending%2024.md)
 
-The local pilot supports an analyst and a reviewer from tender discovery through a recorded decision. Cloud deployment and production validation remain open. No workflow submits a bid.
+The local pilot supports an analyst and a reviewer from tender discovery through a recorded decision. The [public Railway demo](https://tenderpilot-production-0b6f4c62.up.railway.app/ui/) serves five synthetic notices. The private workspace remains local. No workflow submits a bid.
 
 ## What we built
 
@@ -27,16 +27,18 @@ The local pilot supports an analyst and a reviewer from tender discovery through
 
 ## Pending from Aditya
 
-### Before merging
+### Completed release
 
 - [x] GitHub access verified. The feature branch is published and the pull request is open.
-- [ ] Review the feature branch and approve merging after the GitHub checks pass. Confirm Actions and GitHub Container Registry package permissions are enabled.
 
-### After the checks pass — deployment
+- [x] PR #1 merged into main. [Release workflow](https://github.com/avsaditya9686/Tenderpilot/actions/runs/51739781496) published both tags with the same digest.
+- [x] Deployed the [Railway demo](docs/railway.md) and checked desktop and mobile search.
 
-- [ ] Approve the first release from main. The manual publish workflow requires the confirmation word `DEPLOY`.
-- [ ] Confirm the AWS account, region, budget alert and current Lightsail price before provisioning a paid server. Provide authorised access through the account, keeping SSH private keys local.
-- [ ] Decide whether an SSH-only demo is sufficient. Public HTTPS additionally needs a domain and DNS access. A private container package needs server-side read access.
+### Hosting follow-up
+
+- [ ] Review trial usage and decide whether to continue hosting before credits expire.
+- [ ] Rehearse Railway rollback and off-platform restore. AWS is optional.
+
 
 ### Before real business use
 
@@ -45,7 +47,6 @@ The local pilot supports an analyst and a reviewer from tender discovery through
 
 ## Engineering work still open
 
-- Check the latest [GitHub checks](https://github.com/avsaditya9686/Tenderpilot/pull/1/checks) before approving the merge. After approval, verify the published image digest, deploy the synthetic demo and rehearse server rollback and recovery. The private database restore and migration passed with 123 tenders but no uploaded files or runs.
 - Validate complex tables and mixed-content pages, independently evaluate model answers, and confirm amendments and ambiguous lot deadlines against original notices.
 - Evaluate retrieval, extraction, citations and latency on held-out documents. Add production monitoring, individual accounts, upload isolation and tested private backups before shared use.
 

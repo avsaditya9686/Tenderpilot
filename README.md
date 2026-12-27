@@ -1,5 +1,7 @@
 # TenderPilot DE
 
+[Open the live Railway demo](https://tenderpilot-production-0b6f4c62.up.railway.app/ui/) · [Railway deployment guide](docs/railway.md)
+
 TenderPilot helps one organisation review German IT notices. An analyst attaches authorised documents and records company evidence. A reviewer records a decision on a specific version. No route submits bids.
 
 ## Use this checkout
