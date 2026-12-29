@@ -1,0 +1,27 @@
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: demo
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:?run ops/railway-check.sh}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "demo"]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+  web:
+    platform: linux/amd64
+    build: ./railway
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgresql://postgres:${TEST_DB_PASSWORD:?run ops/railway-check.sh}@db:5432/demo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=4).read()"]
+      interval: 3s
+      timeout: 6s
+      retries: 35

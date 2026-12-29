@@ -33,3 +33,28 @@ From the repository root with Playwright and Chromium installed, run the followi
 ```
 
 This checks database health, sample counts, German text, rejection of private and write routes, search, empty results and recovery at mobile and desktop widths. Test an off-platform backup and restore before using any persistent non-synthetic data.
+
+## PR verification and release record
+
+The `railway-checks` job on pull requests and pushes to main runs the Railway wrapper against a disposable pgvector PostgreSQL 18 service. The job uses a random database password, a loopback port and an isolated Compose project. It requires no Railway credentials and never deploys. Run the same test from a fresh checkout with Docker Compose, OpenSSL and Python 3.12. The base image targets linux/amd64, so Apple Silicon requires Docker's x86 emulation.
+
+```bash
+python3.12 -m venv .ops-cache/railway-test
+source .ops-cache/railway-test/bin/activate
+python -m pip install httpx==0.29.0 playwright==1.66.1
+python -m playwright install chromium --only-shell
+bash ops/railway-check.sh
+```
+
+The script checks the installed extension, tests the running app and tears down its own containers and volume on exit. Run the separate live check above after an approved deployment.
+
+| Item | Verified baseline on 29 December 2026 |
+| --- | --- |
+| GHCR base revision | `2d51b01` |
+| Base image digest | `sha256:3416905b5615f54163524c8ef4d8f6ca49f2b3cdfcc4305622105410289313eb` |
+| Railway wrapper source | `852b149` on `deployment/railway-demo` |
+| Live deployment ID | `f6d15e7b-d900-4aef-b3f0-77af38606d3c` |
+| Scope | Five synthetic notices and read-only search |
+| Smoke test | Local Docker and live HTTPS passed API checks and Chromium at 1280 and 375 pixels |
+
+The live service was uploaded manually. The smoke test checks its behaviour. It does not attest byte-for-byte identity with a later Git build. Record the merged commit, new deployment ID and test result together on the next rollout.

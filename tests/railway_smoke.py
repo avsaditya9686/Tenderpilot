@@ -18,9 +18,21 @@ def smoke(base):
             "/pdf/1",
         ):
             assert client.get(path).status_code == 404, path
-        for path in ("/tenders", "/sync", "/tenders/search"):
+        for path in (
+            "/tenders",
+            "/sync",
+            "/tenders/search",
+            "/cases/1/pdf",
+            "/runs/1/decision",
+        ):
             assert client.post(path, json={}).status_code in (404, 405), path
-        assert len(client.get("/tenders/search").raise_for_status().json()) == 5
+        rows = client.get("/tenders/search").raise_for_status().json()
+        assert [row["id"] for row in rows] == [1, 2, 3, 4, 5]
+        assert all(
+            set(row) == {"id", "title", "contracting_authority", "country"}
+            for row in rows
+        )
+        assert client.get("/tenders/search", params={"limit": 21}).status_code == 422
         assert client.get("/tenders/search", params={"q": "Köln"}).json()[0]["id"] == 3
         print("Database, samples and route restrictions passed", flush=True)
 
@@ -30,14 +42,22 @@ def smoke(base):
             page = browser.new_page(viewport={"width": width, "height": 812})
             page.goto(base, timeout=60000)
             expect(page.locator("li")).to_have_count(5, timeout=20000)
-            for q, count in [("Cloud", 1), ("no-such-tender", 0), ("Cloud", 1)]:
+            assert page.url == base + "/ui/"
+            for q, title in [
+                ("Cloud", "Cloud hosting for schools"),
+                ("Köln", "Digitales Dokumentenmanagement"),
+                ("no-such-tender", None),
+                ("Cloud", "Cloud hosting for schools"),
+            ]:
                 page.get_by_label("Tender keyword").fill(q)
                 page.get_by_role("button", name="Search").click()
-                expect(page.locator("li")).to_have_count(count, timeout=15000)
-                if count:
-                    expect(
-                        page.get_by_text("Cloud hosting for schools")
-                    ).to_be_visible()
+                expect(page.locator("li")).to_have_count(
+                    1 if title else 0, timeout=15000
+                )
+                if title:
+                    expect(page.get_by_text(title, exact=True)).to_be_visible(
+                        timeout=15000
+                    )
                 else:
                     expect(page.get_by_role("status")).to_contain_text("No matches")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
