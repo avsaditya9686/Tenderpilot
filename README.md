@@ -120,3 +120,9 @@ See [evaluation](docs/evaluation.md) and [release operations](docs/release.md).
 * Semantic search indexes on demand. Rules scan extracted text alongside optional local model suggestions. Answers default to retrieved text. Optional local Ollama selects an exact quote. The API rejects quotes absent from the selected passage. This checks verbatim support, not relevance. No paid API is required.
 * Qdrant is loopback-only and stores vectors in a local volume. Private PostgreSQL stores sensitive text, company records and report history. The private app is outside the release image. Never expose its ports publicly.
 * The demo API permits local test writes. The optional Caddy configuration restricts remote access to authenticated reads. Keep it synthetic.
+
+## Private service checks
+
+Run `PILOT_ASSESSMENT_MODEL=llama3.2:latest ops/private monitor` for a local JSON health report. Omit the variable for rules-only operation. Add `--watch` for a foreground check every minute. Failures go to stderr and the single check exits nonzero. The monitor checks the desk health route, Qdrant readiness, configured Ollama model availability, Docker scanner image presence and aggregate PostgreSQL queue state. It warns on failed reports or queue age of at least 900 seconds. Adjust `PILOT_QUEUE_WARN_SECONDS` for long jobs. An idle queue does not prove the worker is running. External alert delivery still needs configuration.
+
+See [evaluation notes](docs/evaluation.md) for the worker interruption drill, vector rebuild and bilingual retrieval checks.

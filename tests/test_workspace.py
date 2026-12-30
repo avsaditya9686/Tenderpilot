@@ -565,3 +565,20 @@ def test_submission_dates(client):
     assert not assess(dict(evidence=rows, skills=[]))["conflicts"]
     rows[1]["text"] = "Bid deadline 2027-02-28"
     assert assess(dict(evidence=rows, skills=[]))["conflicts"] == [rows]
+
+
+def test_monitor_queue(client):
+    from backend.monitor import queue
+    from backend.workspace_models import Run
+    from datetime import datetime, timezone
+
+    start_run(client)
+    with SessionLocal.begin() as db:
+        run = db.get(Run, 1)
+        run.created_at = datetime(2025, 1, 1)
+        db.flush()
+        now = datetime(2025, 1, 1, 1, tzinfo=timezone.utc)
+        assert queue(db, now) == dict(queued=1, oldest_seconds=3600, failed=0)
+        run.status = "failed"
+        db.flush()
+        assert queue(db, now) == dict(queued=0, oldest_seconds=0, failed=1)

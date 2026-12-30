@@ -20,11 +20,12 @@ export PATH="$PWD/.workspace/bin:$PATH"
 case "$1" in
  db) docker compose --env-file ops/private.env -f ops/private.yml up -d --wait ;;
  migrate) python -m alembic upgrade head ;;
+ monitor) shift; exec python -m backend.monitor "$@" ;;
  expiry) shift; exec python -m backend.expiry "$@" ;;
  purge) shift; exec python -m backend.retention "$@" ;;
  invite|reset|disable) exec python -m backend.identity "$@" ;;
  api) exec python -m uvicorn backend.private:app --port 8010 --no-access-log ;;
  worker|mcp_server) exec python -m "backend.$1" ;;
  sync) exec python -c 'import asyncio;from backend.ted_sync import sync_german_tenders;print(asyncio.run(sync_german_tenders(30,pages=3)))' ;;
- *) echo "Usage: ops/private db|migrate|api|worker|sync|mcp_server|invite|reset|disable|purge|expiry"; exit 1 ;;
+ *) echo "Usage: ops/private db|migrate|api|worker|sync|mcp_server|invite|reset|disable|purge|expiry|monitor"; exit 1 ;;
 esac
