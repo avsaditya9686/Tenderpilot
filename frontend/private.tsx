@@ -42,7 +42,10 @@ type Run = {
   skills: string[];
   report: {
     recommendation: string;
-    summary?: string;bid_ready?:boolean;risk_actions?:string[];
+    summary?: string;
+    bid_ready?: boolean;
+    risk_actions?: string[];
+    financials?: { topic: string; amounts: string[]; source: Citation }[];
     actions?: string[];
     conflicts?: Citation[][];
     warnings?: Citation[];
@@ -56,7 +59,9 @@ type Run = {
     eligibility: {
       source: Citation;
       status: string;
-      next_action: string; origin?:string;capabilities?:string[];
+      next_action: string;
+      origin?: string;
+      capabilities?: string[];
       company_evidence: { reference?: string; expiry?: string };
     }[];
     risks: Citation[];
@@ -307,13 +312,37 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
                     <h3>{run.report.recommendation}</h3>
                     <p>{run.report.summary}</p>
                     <small>
-                      {run.report.insights?.mode === "assisted"
+                      {run.report.insights?.mode === "assisted" ||
+                      run.report.insights?.mode === "partial"
                         ? `Local AI · ${run.report.insights.model} · ${run.report.insights.analysed}/${run.report.insights.available} eligible lines analysed. Check every source.`
                         : run.report.insights?.mode === "fallback"
                           ? "Local model unavailable or output rejected. Rules only."
                           : "Rules only · verify against originals"}
                     </small>
-                    {run.report.insights?.highlights?.map(quote)}
+                    {run.report.insights?.mode === "partial" && (
+                      <p className="error">
+                        Incomplete AI coverage. Retry before approval.
+                      </p>
+                    )}
+                    {!!run.report.insights?.highlights?.length && (
+                      <details open>
+                        <summary>Executive highlights</summary>
+                        {run.report.insights.highlights.map(quote)}
+                      </details>
+                    )}
+                    {!!run.report.financials?.length && (
+                      <details open>
+                        <summary>Financial terms</summary>
+                        {run.report.financials.map((f, i) => (
+                          <div key={i}>
+                            <strong>
+                              {f.topic} · {f.amounts.join(", ")}
+                            </strong>
+                            {quote(f.source, i)}
+                          </div>
+                        ))}
+                      </details>
+                    )}
                     {!!run.report.warnings?.length && (
                       <div className="error">
                         Possible embedded instructions. Treat these as document
@@ -378,7 +407,10 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
                       {run.report.eligibility.map((v, j) => (
                         <div key={j}>
                           <small>
-                            {v.origin} · {v.capabilities?.join(", ")||"No capability match"} · {v.status} · {v.next_action} ·{" "}
+                            {v.origin} ·{" "}
+                            {v.capabilities?.join(", ") ||
+                              "No capability match"}{" "}
+                            · {v.status} · {v.next_action} ·{" "}
                             {v.company_evidence.reference}{" "}
                             {v.company_evidence.expiry}
                           </small>
@@ -422,7 +454,12 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
                     <b>Preferences ({run.report.preferences.length})</b>
                     {run.report.preferences.map(quote)}
                     <b>Risk flags ({run.report.risks.length})</b>
-                    {run.report.risks.map((risk,j)=><div key={j}>{quote(risk,j)}<small>{run.report.risk_actions?.[j]}</small></div>)}
+                    {run.report.risks.map((risk, j) => (
+                      <div key={j}>
+                        {quote(risk, j)}
+                        <small>{run.report.risk_actions?.[j]}</small>
+                      </div>
+                    ))}
                     {run.decision && (
                       <p>
                         Decision · {run.decision.outcome} —{" "}
@@ -444,13 +481,7 @@ function Case({ t, analyst }: { t: Tender; analyst: boolean }) {
                       >
                         <select name="outcome">
                           <option>revise</option>
-                          <option
-                            disabled={
-                              !run.report.bid_ready
-                            }
-                          >
-                            bid
-                          </option>
+                          <option disabled={!run.report.bid_ready}>bid</option>
                           <option>no-bid</option>
                         </select>
                         <input

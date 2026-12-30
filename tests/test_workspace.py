@@ -45,6 +45,7 @@ def client(tmp_path, monkeypatch):
     SessionLocal.configure(bind=engine)
     Base.metadata.create_all(engine)
     monkeypatch.setattr(evidence, "ROOT", tmp_path)
+    monkeypatch.setattr(evidence, "scan_pdf", lambda data: None)
     monkeypatch.setattr(private, "ROOT", tmp_path)
     monkeypatch.delenv("PILOT_MCP_SESSION", raising=False)
     monkeypatch.delenv("QDRANT_URL", raising=False)
@@ -440,3 +441,127 @@ def test_llm_cannot_approve_or_invent(client, monkeypatch):
         ),
     )
     assert assess(state)["insights"]["mode"] == "fallback"
+
+
+def test_full_coverage_and_hold_after_failed_batch(client, monkeypatch):
+    from backend import intelligence
+    from backend.assessment import assess
+
+    monkeypatch.setenv("PILOT_ASSESSMENT_MODEL", "test")
+    rows = [dict(id=i, document=1, page=i, text=f"Clause {i}") for i in range(1, 55)]
+    calls = []
+
+    def select_rows(lines, model):
+        calls.append(lines[0]["id"])
+        if len(calls) == 2:
+            raise ValueError
+        return {"highlights": lines[-1:], "mandatory": lines[-1:], "risks": []}
+
+    monkeypatch.setattr(intelligence, "classify", select_rows)
+    result = assess(dict(evidence=rows, skills=[]))
+    assert calls == [1, 25, 49]
+    assert result["insights"]["mode"] == "partial"
+    assert result["insights"]["analysed"] == 30
+    assert result["eligibility"][-1]["source"]["id"] == 54
+    assert not result["bid_ready"]
+
+
+def test_financial_conflicts(client):
+    from backend.assessment import assess
+
+    rows = [
+        dict(id=1, document=1, page=7, text="Mindestumsatz | 1.000.000 EUR"),
+        dict(id=2, document=2, page=3, text="Minimum turnover | EUR 2,000,000"),
+    ]
+    result = assess(dict(evidence=rows, skills=[]))
+    assert result["conflicts"] == [rows]
+    assert result["financials"][1]["source"]["page"] == 3
+    rows[1]["text"] = "Minimum turnover | EUR 1,000,000"
+    assert not assess(dict(evidence=rows, skills=[]))["conflicts"]
+
+
+def test_scan_fail_closed(client, monkeypatch, tmp_path):
+    from backend import antivirus
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(evidence, "scan_pdf", antivirus.scan_pdf)
+    sign(client)
+    client.post("/tenders", json={"title": "Test"})
+    data = pdf("Test")
+    for code, status in [(1, 422), (2, 503), (0, 503)]:
+        monkeypatch.setattr(
+            antivirus.subprocess,
+            "run",
+            lambda *a, **kw: SimpleNamespace(returncode=code, stdout=b""),
+        )
+        assert (
+            client.post("/cases/1/pdf?name=test.pdf", content=data).status_code
+            == status
+        )
+    assert not list(tmp_path.glob("*.pdf"))
+
+
+def test_expiry(client, monkeypatch, tmp_path):
+    from datetime import datetime
+    from backend import expiry, retention
+    from backend.workspace_models import Run
+    from backend.models import Document
+
+    monkeypatch.setattr(retention, "ROOT", tmp_path)
+    start_run(client)
+    process()
+    expiry.expire_cases(30, True)
+    assert client.get("/pdf/1").is_success
+    with SessionLocal.begin() as db:
+        r = db.get(Run, 1)
+        r.status = "closed"
+        r.decision = {"outcome": "no-bid", "time": "2020-01-01T00:00:00+00:00"}
+    expiry.expire_cases(30, True)
+    assert client.get("/pdf/1").is_success
+    with SessionLocal.begin() as db:
+        db.get(Document, 1).created_at = datetime(2020, 1, 1)
+    expiry.expire_cases(30)
+    assert client.get("/pdf/1").is_success
+    expiry.expire_cases(30, True)
+    assert client.get("/pdf/1").status_code == 404
+    paths = [tmp_path / f"private.{i:08d}" for i in range(3)]
+    for i, path in enumerate(paths):
+        (path / "files").mkdir(parents=True)
+        (path / "pilot.dump").touch()
+        if i:
+            marker = path / ".verified"
+            marker.touch()
+            os.utime(marker, (i, i))
+    expiry.expire_archives(tmp_path, 30, True)
+    assert [p.exists() for p in paths] == [True, False, True]
+
+
+def test_ruled_table(client):
+    from backend.pdf_reader import read
+
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        for y in (10, 40, 70):
+            page.draw_line((10, y), (400, y))
+        for x in (10, 200, 400):
+            page.draw_line((x, 10), (x, 70))
+        for x, y, t in [
+            (20, 30, "Criterion"),
+            (210, 30, "Amount"),
+            (20, 60, "Mindestumsatz"),
+            (210, 60, "500.000 EUR"),
+        ]:
+            page.insert_text((x, y), t)
+        assert "Mindestumsatz | 500.000 EUR" in read(doc.tobytes())[0]
+
+
+def test_submission_dates(client):
+    from backend.assessment import assess
+
+    rows = [
+        dict(id=1, document=1, page=1, text="Angebotsfrist 23.02.2027"),
+        dict(id=2, document=2, page=2, text="Submission deadline 2027-02-23"),
+    ]
+    assert not assess(dict(evidence=rows, skills=[]))["conflicts"]
+    rows[1]["text"] = "Bid deadline 2027-02-28"
+    assert assess(dict(evidence=rows, skills=[]))["conflicts"] == [rows]

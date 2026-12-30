@@ -10,6 +10,7 @@ Start Docker. Run these commands at the repository root if the services have sto
 
 ```bash
 ops/dc up -d --wait
+docker pull --platform linux/amd64 clamav/clamav:stable
 ops/private db
 ops/start-local.sh
 ```
@@ -34,9 +35,15 @@ Open [the private desk](http://127.0.0.1:8010/ui/), select **Use invitation**, e
 
 The operator controls account provisioning. Use the same `--org NUMBER` for colleagues. Organisation 1 owns legacy private records. TED notices are shared. Use `ops/private disable USER` to block access or `ops/private reset USER` to issue a replacement invitation. Both revoke active sessions. Keep operator access restricted. Review activity in the desk.
 
-Pause writes and preview removal with `ops/private purge ORG TENDER_ID`. Adding `--confirm` removes that organisation’s case files, extracted text, vectors and assessments. The notice and audit history remain. Manage backup expiry separately.
+Pause writes and preview removal with `ops/private purge ORG TENDER_ID`. Adding `--confirm` removes that organisation’s case files, extracted text, vectors and assessments. The notice and audit history remain.
 
-For local model assistance, start with `PILOT_ASSESSMENT_MODEL=llama3.2:latest ops/start-local.sh` with the model installed in Ollama. The worker considers the first 24 eligible lines for additional clauses, risks and highlights. It falls back to rules on failure. Verify candidates, conflicts and warnings against the complete original. A capability match alone provides no proof.
+**Retention is disabled by default.** Preview a proposed policy with `PILOT_CASE_DAYS=90 PILOT_BACKUP_DAYS=30 ops/private expiry`. These are example periods. After approval set the chosen variables in ignored `ops/private.env`. Each `ops/start-local.sh` startup applies them before serving traffic. On continuously running machines schedule `ops/private expiry --apply` in a maintenance window with writers stopped. Zero disables each policy independently.
+
+The policy covers all organisations. It removes a case’s PDFs, vectors and report history only after a final bid or no-bid decision and the newest PDF are both old enough. Open, queued and revision cases remain. Archive cleanup covers only verified private backups marked by the updated restore drill. It always keeps the newest verified copy. Review older unmarked archives, offsite copies and audit records separately.
+
+**Upload scanning** uses a disposable offline ClamAV container on Docker Desktop. Refresh its bundled definitions by repeating the Docker pull command above and check their date with `docker run --rm --platform linux/amd64 --network none --entrypoint clamscan clamav/clamav:stable --version`. Scanning may take up to two minutes under emulation. Detection, timeout or unavailable scanner blocks new uploads. Previously stored files require separate review.
+
+For local model assistance, start with `PILOT_ASSESSMENT_MODEL=llama3.2:latest ops/start-local.sh` with the model installed in Ollama. The worker sends all eligible extracted lines in batches of up to 24. Failed batches leave rules and successful results visible and block bid approval. Start a new assessment to retry. The executive report combines verified counts and model-selected source passages. Submission dates are compared across documents in ISO and German formats. Cross-document amount comparisons flag possible differences by financial category and currency or percentage. Check lots, dates, units and amendments before acting. Verify candidates, conflicts and warnings against the complete original. A capability match alone provides no proof.
 
 ## Reproduce on a fresh machine
 
@@ -44,6 +51,7 @@ Use Docker Compose, Git, Node 24, Python 3.12, uv and OpenSSL. The original root
 
 ```bash
 ops/configure.sh
+docker pull --platform linux/amd64 clamav/clamav:stable
 echo DEMO_PORT=8008 >> ops/.env
 ops/check.sh
 ops/seed.sh
@@ -108,7 +116,7 @@ See [evaluation](docs/evaluation.md) and [release operations](docs/release.md).
 
 * TED sync requests three batches of 30 German IT notices by default. Authenticated analysts can set `POST /sync?pages=5&start_page=1` for up to ten batches. Starting at page one uses a cursor for multiple batches. Later starting pages use numbered pagination, which can overlap when notices share a publication date. Each sync refreshes recognised TED records, preserves amendment references and skips unchanged entries. This is a bounded window. Check older notices and amendments directly on TED.
 * A Berlin deadline appears only for one date and one time with an explicit offset and no more than one lot. Verify the deadline in the original notice. TED search can flatten several lots into separate lists.
-* PDF extraction can miss images on pages that already have text and can lose table structure. OCR runs on textless pages when installed. Incomplete extraction blocks a bid decision. Upload trusted PDFs only. There is no hardened parser sandbox or malware scanner.
+* PDF extraction can miss images on pages that already have text and can lose table structure. OCR runs on textless pages when installed. Incomplete extraction blocks a bid decision. Upload trusted PDFs only. The parser runs in a separate process without a hardened sandbox. Ruled table rows may duplicate original text. Scanning cannot guarantee a safe PDF.
 * Semantic search indexes on demand. Rules scan extracted text alongside optional local model suggestions. Answers default to retrieved text. Optional local Ollama selects an exact quote. The API rejects quotes absent from the selected passage. This checks verbatim support, not relevance. No paid API is required.
 * Qdrant is loopback-only and stores vectors in a local volume. Private PostgreSQL stores sensitive text, company records and report history. The private app is outside the release image. Never expose its ports publicly.
 * The demo API permits local test writes. The optional Caddy configuration restricts remote access to authenticated reads. Keep it synthetic.

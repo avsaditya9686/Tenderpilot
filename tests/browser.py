@@ -26,9 +26,16 @@ def flow(page, keys):
     with pymupdf.open() as pdf:
         for line in ("Unlimited liability.", "Der Anbieter muss ISO 27001 nachweisen."):
             pdf.new_page().insert_text((50, 50), line)
-        page.locator("input[type=file]").set_input_files(
-            {"name": "spec.pdf", "mimeType": "application/pdf", "buffer": pdf.tobytes()}
-        )
+        with page.expect_response(lambda r: "/pdf?" in r.url, timeout=190000) as upload:
+            page.locator("input[type=file]").set_input_files(
+                {
+                    "name": "spec.pdf",
+                    "mimeType": "application/pdf",
+                    "buffer": pdf.tobytes(),
+                }
+            )
+        assert upload.value.ok, upload.value.text()
+    page.locator("input[name=q]").wait_for(timeout=185000)
     page.locator("input[name=q]").fill("ISO 27001")
     if os.getenv("RECORD_DEMO"):
         page.locator("input[name=semantic]").uncheck()

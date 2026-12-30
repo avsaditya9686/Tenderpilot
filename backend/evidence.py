@@ -1,4 +1,5 @@
 import hashlib
+from backend.antivirus import scan_pdf
 import os
 import re
 from pathlib import Path
@@ -28,6 +29,7 @@ def ingest(db, tender_id, name, data):
     existing = db.scalar(select(Document).filter_by(content_hash=digest))
     if existing:
         return existing.id
+    scan_pdf(data)
     env = {
         k: os.environ[k] for k in ("TESSDATA_PREFIX", "LANG", "PATH") if k in os.environ
     }

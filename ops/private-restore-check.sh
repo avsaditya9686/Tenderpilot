@@ -8,7 +8,7 @@ admin() { docker compose --env-file ops/private.env -f ops/private.yml exec -T d
 mkdir -p storage/backups
 archive=$(mktemp -d storage/backups/private.XXXXXXXX)
 name="rehearsal_$(openssl rand -hex 8)"
-admin pg_dump -U postgres -d pilot -Fc > "$archive/pilot.dump"
+admin pg_dump --exclude-table-data=public.logins -U postgres -d pilot -Fc > "$archive/pilot.dump"
 mkdir "$archive/files"
 if [[ -d storage/private ]]; then cp -R storage/private/. "$archive/files/"; fi
 admin createdb -U postgres "$name"
@@ -39,4 +39,5 @@ with SessionLocal() as db:
             raise RuntimeError(f"Backup mismatch for document {d.id}")
 PY
 python -m alembic current
+touch "$archive/.verified"
 echo "Verified $archive. Tenders|documents|chunks|runs $expected"

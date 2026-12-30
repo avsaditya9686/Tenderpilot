@@ -1,6 +1,8 @@
 """Short-lived PDF parser. Read bytes from stdin and emit bounded JSON only."""
 
 import json
+import contextlib
+import io
 import os
 import resource
 import sys
@@ -17,6 +19,15 @@ def read(data):
             if page.rect.get_area() > 4_000_000:
                 raise ValueError
             text = page.get_text().strip()
+            if text and page.get_drawings():
+                # Preserve original passages and add row-level evidence for ruled tables.
+                with contextlib.redirect_stdout(io.StringIO()):
+                    for table in page.find_tables(strategy="lines_strict").tables:
+                        rows = table.extract()
+                        for row in rows:
+                            cells = [" ".join((v or "").split()) for v in row]
+                            if sum(bool(v) for v in cells) >= 2:
+                                text += "\n" + " | ".join(cells)
             if not text and os.getenv("TESSDATA_PREFIX"):
                 text = page.get_text(
                     textpage=page.get_textpage_ocr(

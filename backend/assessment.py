@@ -5,6 +5,8 @@ from langgraph.graph import StateGraph, START, END
 from opentelemetry import trace
 from backend.intelligence import (
     enrich,
+    financials,
+    deadline_conflicts,
     skill_pattern,
     conflict_pairs,
     INJECTION,
@@ -17,6 +19,7 @@ class State(TypedDict, total=False):
     evidence: list
     partial: bool
     insights: dict
+    financials: list
     conflicts: list
     warnings: list
     summary: str
@@ -54,6 +57,8 @@ def requirements(s):
         r"\b(must|mandatory|required|shall|need|needs|muss|müssen|zwingend|erforderlich|mindestens)\b",
     )
     lines = scan(s, r"\S")
+    amounts, discrepancies = financials(lines)
+    discrepancies.extend(deadline_conflicts(lines))
     hints = s.get("insights") or enrich(s, lines)
     candidates = [c for c in mandatory if not NEGATIVE.search(c["text"])]
     hints = {
@@ -70,9 +75,9 @@ def requirements(s):
         ),
         "insights": hints,
         "warnings": [c for c in lines if INJECTION.search(c["text"])],
-        "conflicts": conflict_pairs(
-            candidates, [c for c in lines if NEGATIVE.search(c["text"])]
-        ),
+        "financials": amounts,
+        "conflicts": discrepancies
+        + conflict_pairs(candidates, [c for c in lines if NEGATIVE.search(c["text"])]),
     }
 
 
@@ -139,6 +144,7 @@ def validate(s):
     }
     for c in (
         s["requirements"]
+        + [f["source"] for f in s.get("financials", [])]
         + s["preferences"]
         + s["insights"].get("highlights", [])
         + s["warnings"]
@@ -157,7 +163,12 @@ def route(s):
     statuses = {c["status"] for c in s["eligibility"]}
     if "unmet" in statuses:
         return "blocked"
-    if s.get("partial") or s["conflicts"] or s["warnings"]:
+    if (
+        s["insights"]["mode"] in ("partial", "fallback")
+        or s.get("partial")
+        or s["conflicts"]
+        or s["warnings"]
+    ):
         return "unknown"
     return "potential" if statuses == {"met"} else "unknown"
 

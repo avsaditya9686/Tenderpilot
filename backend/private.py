@@ -353,6 +353,8 @@ def decide(rid: int, data: Decision, db: Session = Depends(get_db)):
     if user.role != "REVIEWER" or not r.author or r.author == user.username:
         raise HTTPException(403, "Independent named review required")
     if data.outcome == "bid":
+        if r.report.get("insights", {}).get("mode") in ("partial", "fallback"):
+            raise HTTPException(409, "Retry incomplete model analysis before bidding")
         if r.snapshot.get("partial"):
             raise HTTPException(409, "Resolve unreadable pages first")
         if r.report.get("conflicts") or r.report.get("warnings"):

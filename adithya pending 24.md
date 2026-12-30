@@ -46,6 +46,7 @@
 
 - [ ] Use unseen bilingual documents to measure retrieval recall, citation accuracy, mandatory clause recall, unsupported claims and workflow completion. Compare the workflow with a single-agent baseline and publish results in [evaluation notes](docs/evaluation.md).
 - [x] Add named accounts, scoped access, audit history and manual case removal locally.
+- [x] Add ClamAV screening, configurable startup expiry, batched AI analysis, ruled table rows and financial conflict flags.
 - [ ] Invite a separate reviewer, set retention and backup expiry, and validate the model on permitted real tenders.
 - [ ] Add production monitoring, alerts and load tests. Measure latency, memory and model costs before sizing the private deployment.
 - [ ] Test migrations on a database copy. Verify private database and PDF recovery, vector index rebuilding and rollback.

@@ -1,6 +1,7 @@
 """Constrain local inference to sentence selection. The model cannot set eligibility."""
 
 import json
+from datetime import datetime
 import os
 import re
 
@@ -82,25 +83,121 @@ def classify(lines, model):
     }
 
 
+def batches(lines):
+    batch = []
+    size = 0
+    for row in lines:
+        length = len(row["text"].encode()) + 16
+        if batch and (len(batch) >= 24 or size + length > 3000):
+            yield batch
+            batch, size = [], 0
+        batch.append(row)
+        size += length
+    if batch:
+        yield batch
+
+
 def enrich(state, lines):
     model = os.getenv("PILOT_ASSESSMENT_MODEL")
-    if not model:
-        return {"mode": "rules"}
     clean = [c for c in lines if not INJECTION.search(c["text"])]
-    if not clean:
+    if not model or not clean:
         return {"mode": "rules"}
-    try:
-        # Keep inference bounded on a laptop. Rules still scan every chunk.
-        result = classify(clean[:24], model)
-        return {
-            **result,
-            "mode": "assisted",
-            "model": model,
-            "analysed": min(len(clean), 24),
-            "available": len(clean),
-        }
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        return {"mode": "fallback", "model": model}
+    result = {"mandatory": [], "risks": [], "highlights": []}
+    analysed = 0
+    for batch in batches(clean):
+        try:
+            selected = classify(batch, model)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            continue
+        for key in result:
+            result[key].extend(selected[key])
+        analysed += len(batch)
+    return {
+        **result,
+        "mode": "assisted"
+        if analysed == len(clean)
+        else "partial"
+        if analysed
+        else "fallback",
+        "model": model,
+        "analysed": analysed,
+        "available": len(clean),
+    }
+
+
+MONEY = re.compile(r"(?:€|EUR\b)\s*\d[\d., ]*|\d[\d., ]*\s*(?:€|EUR\b|%)", re.I)
+TOPICS = {
+    "Turnover": r"turnover|umsatz|revenue",
+    "Insurance": r"insurance|versicherung|deckungssumme",
+    "Liability": r"haftung|liability",
+    "Budget": r"budget|auftragswert|contract value",
+    "Penalty": r"penalt|vertragsstrafe",
+    "Guarantee": r"guarantee|bürgschaft",
+}
+
+
+def financials(lines):
+    findings = []
+    conflicts = []
+    seen = {}
+    for row in lines:
+        text = row["text"]
+        if INJECTION.search(text):
+            continue
+        amounts = [m.group().strip() for m in MONEY.finditer(text)]
+        if not amounts:
+            continue
+        topic = next(
+            (k for k, p in TOPICS.items() if re.search(p, text, re.I)), "Other"
+        )
+        findings.append({"topic": topic, "amounts": amounts, "source": row})
+        if topic == "Other" or len(amounts) != 1:
+            continue
+        unit = "%" if "%" in amounts[0] else "EUR"
+        value = re.sub(
+            r"(?<=\d)[., ](?=\d{3}(?:\D|$))",
+            "",
+            re.sub(r"[^0-9., ]", "", amounts[0]).strip(),
+        ).replace(",", ".")
+        key = (topic, unit)
+        if key in seen:
+            previous, old = seen[key]
+            if previous["document"] != row["document"] and old != value:
+                conflicts.append([previous, row])
+        else:
+            seen[key] = (row, value)
+    return findings, conflicts
+
+
+DEADLINE = re.compile(
+    r"\b(?:angebotsfrist|abgabefrist|submission deadline|bid deadline|submit by)\b",
+    re.I,
+)
+DATE = re.compile(r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})\b")
+
+
+def deadline_conflicts(lines):
+    """Flag candidate discrepancies for human review without inferring amendments."""
+    pairs = []
+    first = None
+    for row in lines:
+        text = row["text"]
+        if not DEADLINE.search(text) or INJECTION.search(text):
+            continue
+        dates = DATE.findall(text)
+        if len(dates) != 1:
+            continue
+        try:
+            value = datetime.strptime(
+                dates[0], "%Y-%m-%d" if "-" in dates[0] else "%d.%m.%Y"
+            ).date()
+        except ValueError:
+            continue
+        if first is None:
+            first = (row, value)
+        elif row["document"] != first[0]["document"] and value != first[1]:
+            pairs.append([first[0], row])
+    return pairs
 
 
 def conflict_pairs(clauses, optional):
@@ -136,10 +233,11 @@ def conflict_pairs(clauses, optional):
             }
         }
 
+    optional = [(r, terms(r)) for r in optional]
     for left in clauses:
         keys = terms(left)
-        for right in optional:
-            common = keys & terms(right)
+        for right, other in optional:
+            common = keys & other
             if left != right and (
                 len(common) >= 2 or any(len(t) >= 7 or t.isdigit() for t in common)
             ):
@@ -184,6 +282,14 @@ def strategy(s):
         actions.append(
             "Identify and verify mandatory requirements in the original notice."
         )
+    if s.get("insights", {}).get("mode") in ("partial", "fallback"):
+        actions.append(
+            "Retry the assessment to cover missed model batches before approval."
+        )
+    if s.get("financials"):
+        actions.append(
+            "Confirm currencies, periods, lot numbers and financial thresholds in the originals."
+        )
     if s.get("partial"):
         actions.append("Reprocess unreadable pages and verify the original PDF.")
     if s["conflicts"]:
@@ -203,6 +309,8 @@ def strategy(s):
             "Have a separate reviewer verify the originals and evidence validity."
         )
     summary = f"{len(checks)} mandatory clauses. {len(checks) - len(missing) - len(failed)} marked met, {len(missing)} unknown and {len(failed)} unmet. {len(s['risks'])} risk flags and {len(s['conflicts'])} possible conflicts."
+    matches = [m["skill"] for m in s["matching"] if m["sources"]]
+    summary += f" {len(matches)} of {len(s['matching'])} company capabilities mentioned. {len(s.get('financials', []))} financial clauses to verify."
     return {
         "summary": summary,
         "actions": actions,

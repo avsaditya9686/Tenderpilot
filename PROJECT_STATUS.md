@@ -1,6 +1,6 @@
 # TenderPilot DE — project handoff
 
-**30 December 2026 · Local feature branch** — The private desk now uses named accounts and company-scoped records. Optional local AI suggests source passages for review. See [setup and limits](README.md). The public demo is unchanged. Earlier results below describe the previous release.
+**30 December 2026 · Local feature branch** — The private desk now uses named accounts and company-scoped records. New PDFs pass through ClamAV. Optional local AI processes all eligible lines in batches and highlights source passages. The desk flags financial and date conflicts. Expiry remains off until an operator configures retention. See the [evaluation results](docs/evaluation.md). See [setup and limits](README.md). The public demo is unchanged. Earlier results below describe the previous release.
 
 **27 December 2026** · [Pull request #1](https://github.com/avsaditya9686/Tenderpilot/pull/1) · [Adithya’s checklist](adithya%20pending%2024.md)
 
