@@ -286,3 +286,5 @@ xxhash==4.1.0
     #   langsmith
 zstandard==0.26.0
     # via langsmith
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0

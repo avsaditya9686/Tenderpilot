@@ -1,8 +1,17 @@
 import hashlib
+from backend.antivirus import scan_pdf
 import os
 import re
 from pathlib import Path
-import pymupdf
+import json
+import subprocess
+import sys
+import tempfile
+from threading import BoundedSemaphore
+from backend.workspace_models import DocumentOwner
+from backend.identity import log
+
+PARSERS = BoundedSemaphore(2)
 from fastapi import HTTPException
 from sqlalchemy import select
 from backend.models import Document, DocumentChunk
@@ -13,31 +22,43 @@ COLLECTION = os.getenv("PILOT_COLLECTION", "pilot_pages_v1")
 
 
 def ingest(db, tender_id, name, data):
-    digest = hashlib.sha256(str(tender_id).encode() + b":" + data).hexdigest()
+    user = db.info.get("identity")
+    org = user.org if user else 1
+    prefix = str(tender_id) if org == 1 else f"{org}:{tender_id}"
+    digest = hashlib.sha256(prefix.encode() + b":" + data).hexdigest()
     existing = db.scalar(select(Document).filter_by(content_hash=digest))
     if existing:
         return existing.id
+    scan_pdf(data)
+    env = {
+        k: os.environ[k] for k in ("TESSDATA_PREFIX", "LANG", "PATH") if k in os.environ
+    }
     try:
-        with pymupdf.open(stream=data, filetype="pdf") as pdf:
-            if not pdf.is_pdf or pdf.needs_pass or len(pdf) > 100:
-                raise ValueError
-            pages = []
-            for page in pdf:
-                text = page.get_text().strip()
-                if not text and os.getenv("TESSDATA_PREFIX"):
-                    text = page.get_text(
-                        textpage=page.get_textpage_ocr(
-                            language="deu+eng", full=True, dpi=180
-                        )
-                    )
-                pages.append(text.replace("\x00", "").strip())
-    except (RuntimeError, ValueError, pymupdf.FileDataError) as exc:
-        raise HTTPException(422, "Unreadable, locked or oversized PDF") from exc
-    if not any(pages) or sum(map(len, pages)) > 2_000_000:
-        raise HTTPException(422, "No readable text or too much text. Check OCR setup.")
+        with PARSERS, tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(Path(__file__).with_name("pdf_reader.py").resolve()),
+                ],
+                cwd=tmp,
+                env=env,
+                input=data,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+                check=True,
+            )
+            pages = json.loads(proc.stdout)
+    except (subprocess.SubprocessError, ValueError) as exc:
+        raise HTTPException(
+            422, "Unreadable, locked or oversized PDF. Check OCR setup."
+        ) from exc
     ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = ROOT / (digest + ".pdf")
-    path.write_bytes(data)
+    with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as stream:
+        stream.write(data)
+    os.replace(stream.name, path)
     doc = Document(
         tender_id=tender_id,
         filename=Path(name).name[:500],
@@ -50,6 +71,9 @@ def ingest(db, tender_id, name, data):
     )
     db.add(doc)
     db.flush()
+    db.add(DocumentOwner(document_id=doc.id, org=org))
+    if user:
+        log(db, user, "upload", doc.id)
     index = 0
     for number, text in enumerate(pages, 1):
         for chunk in split_text_into_chunks(text, 600, 90):
@@ -91,6 +115,8 @@ def retrieve(db, tid, q, semantic=True):
         from qdrant_client import QdrantClient, models as m
         from backend.embedding_service import generate_embeddings
 
+        user = db.info.get("identity")
+        org = user.org if user else 1
         client = QdrantClient(url=os.environ["QDRANT_URL"], check_compatibility=False)
         if not client.collection_exists(COLLECTION):
             client.create_collection(
@@ -104,7 +130,9 @@ def retrieve(db, tid, q, semantic=True):
         client.upload_points(
             COLLECTION,
             (
-                m.PointStruct(id=c.id, vector=list(c.embedding), payload={"tid": tid})
+                m.PointStruct(
+                    id=c.id, vector=list(c.embedding), payload={"tid": tid, "org": org}
+                )
                 for c in rows
             ),
             wait=True,
@@ -114,7 +142,10 @@ def retrieve(db, tid, q, semantic=True):
             COLLECTION,
             query=vectors[0],
             query_filter=m.Filter(
-                must=[m.FieldCondition(key="tid", match=m.MatchValue(value=tid))]
+                must=[
+                    m.FieldCondition(key="tid", match=m.MatchValue(value=tid)),
+                    m.FieldCondition(key="org", match=m.MatchValue(value=org)),
+                ]
             ),
             limit=10,
         ).points

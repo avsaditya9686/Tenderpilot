@@ -3,12 +3,13 @@ set -eu
 cd "$(dirname "$0")/.."
 umask 077
 if [ ! -f ops/private.env ]; then
-  (set -C; for key in ADMIN_PASSWORD APP_PASSWORD ANALYST_TOKEN REVIEWER_TOKEN; do
+  (set -C; for key in ADMIN_PASSWORD APP_PASSWORD; do
     echo "$key=$(openssl rand -hex 24)"
   done >ops/private.env)
 fi
 set -a
 source ops/private.env
+unset ANALYST_TOKEN REVIEWER_TOKEN
 set +a
 export DATABASE_URL="postgresql+psycopg://pilot_app:$APP_PASSWORD@127.0.0.1:55439/pilot"
 export QDRANT_URL=http://127.0.0.1:6339
@@ -19,8 +20,12 @@ export PATH="$PWD/.workspace/bin:$PATH"
 case "$1" in
  db) docker compose --env-file ops/private.env -f ops/private.yml up -d --wait ;;
  migrate) python -m alembic upgrade head ;;
+ monitor) shift; exec python -m backend.monitor "$@" ;;
+ expiry) shift; exec python -m backend.expiry "$@" ;;
+ purge) shift; exec python -m backend.retention "$@" ;;
+ invite|reset|disable) exec python -m backend.identity "$@" ;;
  api) exec python -m uvicorn backend.private:app --port 8010 --no-access-log ;;
  worker|mcp_server) exec python -m "backend.$1" ;;
  sync) exec python -c 'import asyncio;from backend.ted_sync import sync_german_tenders;print(asyncio.run(sync_german_tenders(30,pages=3)))' ;;
- *) echo "Usage: ops/private db|migrate|api|worker|sync|mcp_server"; exit 1 ;;
+ *) echo "Usage: ops/private db|migrate|api|worker|sync|mcp_server|invite|reset|disable|purge|expiry|monitor"; exit 1 ;;
 esac

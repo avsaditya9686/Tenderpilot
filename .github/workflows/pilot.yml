@@ -68,6 +68,12 @@ jobs:
       - run: python -m pip install -r ops/workspace.lock pytest
       - run: cd frontend && npm ci && npm run private
       - run: bash ops/test.sh
+      - name: Restore two synthetic company PDFs and check session exclusion
+        run: |
+          ops/private db
+          ops/private-restore-check.sh --fixture
+      - if: always()
+        run: test ! -f ops/private.env || docker compose --env-file ops/private.env -f ops/private.yml down -v
   railway-checks:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04

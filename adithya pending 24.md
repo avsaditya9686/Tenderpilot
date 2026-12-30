@@ -1,5 +1,7 @@
 # TenderPilot DE — Adithya’s pending checklist
 
+**30 December 2026 · Local feature branch** — The private desk now uses named accounts and company-scoped records. Optional local AI suggests source passages for review. See [setup and limits](README.md). The public demo is unchanged. Earlier results below describe the previous release.
+
 **Updated 27 December 2026** · [Project status](PROJECT_STATUS.md) · [Setup and login](README.md) · [Release runbook](docs/release.md)
 
 **Next step** — Review trial credit usage in the [Railway dashboard](https://railway.com/project/18bea7a4-73b0-436b-8eb5-e706566bcdf9). Decide how long to keep the public demo online before credits expire.
@@ -20,6 +22,8 @@
 
 ### 1. GitHub and release
 
+- [ ] Review [PR #2](https://github.com/avsaditya9686/Tenderpilot/pull/2), still open on 30 December. Publish the private feature branch separately.
+
 - [x] PR #1 merged, main checks passed and [both GHCR tags published](https://github.com/avsaditya9686/Tenderpilot/actions/runs/51739781496). The approved and commit tags had identical digests.
 
 ### 2. Railway demo
@@ -38,14 +42,19 @@
 - [x] Test local Ollama quote selection and reject an invented quote.
 - [ ] Evaluate grounding, absent answers and instructions embedded in unseen documents before broader model use.
 - [x] Save progress by stage, resume after a simulated failure, limit retries and reject duplicate reviewer decisions.
-- [ ] Exercise a hard worker restart under concurrent load.
+- [x] Recover 32 synthetic runs after a worker crash with four concurrent consumers and verify vector rebuilding.
 
 ### 4. Validate and prepare the private workspace
 
 - [ ] Use unseen bilingual documents to measure retrieval recall, citation accuracy, mandatory clause recall, unsupported claims and workflow completion. Compare the workflow with a single-agent baseline and publish results in [evaluation notes](docs/evaluation.md).
-- [ ] Replace shared role keys with individual accounts, permission checks and an audit trail. Isolate uploaded files and enforce the agreed retention policy.
-- [ ] Add production monitoring, alerts and load tests. Measure latency, memory and model costs before sizing the private deployment.
-- [ ] Test migrations on a database copy. Verify private database and PDF recovery, vector index rebuilding and rollback.
+- [x] Add named accounts, scoped access, audit history and manual case removal locally.
+- [x] Add ClamAV screening, configurable startup expiry, batched AI analysis, ruled table rows and financial conflict flags.
+- [ ] Invite a separate reviewer, set retention and backup expiry, and validate the model on permitted real tenders.
+- [x] Add local monitoring, terminal alerts and a bilingual search benchmark.
+- [ ] Connect production monitoring, external alerts and representative load tests. Measure latency, memory and model costs before sizing the private deployment.
+- [x] Rehearse migrations on a database copy and rebuild a disposable vector index.
+- [x] Restore two synthetic company PDFs, verify ownership, report snapshots and chunk text, and exclude active sessions.
+- [ ] Rehearse production rollback and offsite recovery.
 - [ ] Package and deploy the private workspace separately after access controls and recovery tests pass. Verify the full analyst-to-reviewer workflow on the target host.
 
 ## Completion record
