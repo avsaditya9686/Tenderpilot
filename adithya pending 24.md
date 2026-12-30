@@ -53,7 +53,8 @@
 - [x] Add local monitoring, terminal alerts and a bilingual search benchmark.
 - [ ] Connect production monitoring, external alerts and representative load tests. Measure latency, memory and model costs before sizing the private deployment.
 - [x] Rehearse migrations on a database copy and rebuild a disposable vector index.
-- [ ] Verify recovery with populated PDF backups and exercise rollback.
+- [x] Restore two synthetic company PDFs, verify ownership, report snapshots and chunk text, and exclude active sessions.
+- [ ] Rehearse production rollback and offsite recovery.
 - [ ] Package and deploy the private workspace separately after access controls and recovery tests pass. Verify the full analyst-to-reviewer workflow on the target host.
 
 ## Completion record

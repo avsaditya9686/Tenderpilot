@@ -108,6 +108,8 @@ The browser test writes to a temporary SQLite database, PDF directory and indepe
 
 Run `ops/ocr.sh` to download checksum-verified German and English language data, then restart the private application. With the workspace environment active, run `PYTHONPATH=. python tests/local_intelligence.py` for a synthetic mixed PDF. Prefix that command with `OLLAMA_MODEL=llama3.2:latest` to test an installed local Ollama model. Set the same variable when starting the API to enable quote selection.
 
+Run `ops/private-restore-check.sh --fixture` with the private Docker services running to test two synthetic companies in temporary databases. It checks document hashes, PDF text, ownership, chunks, report snapshots and session exclusion. GitHub Actions runs the same drill.
+
 Pause private writes and run `ops/private-restore-check.sh` before an upgrade. It archives PostgreSQL and PDF files under ignored `storage/backups`, restores to a new database, runs migrations on that copy and compares row counts and PDF hashes. It removes the temporary database while retaining the local archive. Store a protected copy off the machine separately. This drill does not rebuild Qdrant.
 
 See [evaluation](docs/evaluation.md) and [release operations](docs/release.md).
