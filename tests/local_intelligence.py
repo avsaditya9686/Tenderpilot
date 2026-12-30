@@ -8,8 +8,6 @@ os.environ.update(
     DATABASE_URL="sqlite://",
     PYTHON_DOTENV_DISABLED="1",
     TESSDATA_PREFIX=os.path.abspath("storage/tessdata"),
-    ANALYST_TOKEN="a" * 40,
-    REVIEWER_TOKEN="r" * 40,
 )
 from backend.database import SessionLocal, engine
 from backend.models import Tender, Base

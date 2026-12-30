@@ -15,24 +15,28 @@ ops/start-local.sh
 ```
 
 * Open [synthetic search](http://127.0.0.1:8008/ui/) and search for Cloud. This checkout uses port 8008 because port 8000 was occupied.
-* Open [the private desk](http://127.0.0.1:8010/ui/). On macOS copy the analyst key without printing it by running the command below. Paste it into Workspace key.
+* On macOS, issue your first private analyst invitation from a second terminal in the project root. This copies the code to the clipboard. Keep it private.
 
 ```bash
-sed -n 's/^ANALYST_TOKEN=//p' ops/private.env | tr -d '\n' | pbcopy
+ops/private invite aditya ANALYST | tr -d '\n' | pbcopy
 ```
+
+Open [the private desk](http://127.0.0.1:8010/ui/), select **Use invitation**, enter `aditya`, paste the code and choose a password of at least 15 characters. Invitations expire after 24 hours. Sign in with your password on later visits. Sessions expire after eight hours.
 
 1. Expand Company profile. Save a name and comma-separated capabilities. Sync TED if the list is empty.
 2. Select a notice and verify the original notice and lot dates on TED. Upload a permitted text PDF up to 12 MB and 100 pages. Download the original via the filename.
 3. Search for a passage. The first semantic search loads multilingual MiniLM on CPU. Clear Semantic to use keyword search. Check page references against the original.
 4. Select Assess tender. The worker reads the stored snapshot. Missing proof remains unknown even if the profile mentions a skill.
 5. Add a reference to a company record for each assessed clause and its expiry when relevant. Reassess to create a new version. The software checks presence and dates. The reviewer checks authenticity and applicability.
-6. Sign out. Copy the reviewer key with the command below. Reopen the same notice, inspect the latest version and record a reason. Download the JSON report. A bid decision requires all extracted mandatory checks to be met. A decision never sends anything to TED.
+6. Issue a separate invitation for a colleague using `ops/private invite colleague REVIEWER`, replacing colleague with their username. Deliver it privately. The reviewer should inspect the evidence and record a decision with a reason. Authors cannot approve their own assessments.
 
-```bash
-sed -n 's/^REVIEWER_TOKEN=//p' ops/private.env | tr -d '\n' | pbcopy
-```
+### Private operations
 
-Keys are local role credentials. Keep them out of chat, Git and recordings. Both keys are available to the same laptop owner. This is a local pilot with no per-user identity verification. Use separate accounts and managed secrets before a shared deployment.
+The operator controls account provisioning. Use the same `--org NUMBER` for colleagues. Organisation 1 owns legacy private records. TED notices are shared. Use `ops/private disable USER` to block access or `ops/private reset USER` to issue a replacement invitation. Both revoke active sessions. Keep operator access restricted. Review activity in the desk.
+
+Pause writes and preview removal with `ops/private purge ORG TENDER_ID`. Adding `--confirm` removes that organisation’s case files, extracted text, vectors and assessments. The notice and audit history remain. Manage backup expiry separately.
+
+For local model assistance, start with `PILOT_ASSESSMENT_MODEL=llama3.2:latest ops/start-local.sh` with the model installed in Ollama. The worker considers the first 24 eligible lines for additional clauses, risks and highlights. It falls back to rules on failure. Verify candidates, conflicts and warnings against the complete original. A capability match alone provides no proof.
 
 ## Reproduce on a fresh machine
 
@@ -76,7 +80,7 @@ flowchart LR
 
 The worker commits progress after parallel extraction and after eligibility checks. Citation validation and recommendation routing finish in one transaction. A crash releases the row lock and another worker can resume at the last completed stage. Three caught failures mark a run as failed. The dashboard shows the stage, attempt count and latest 20 versions. Retrieve older versions with authenticated GET /runs/{id}/report. Reassess older open reports after upgrading because their snapshots lack source and page completeness metadata.
 
-The optional foreground scheduler is `ops/sync-loop.sh` every six hours. Point a trusted local MCP client's stdio command to the absolute path of `ops/private` with argument `mcp_server`. Its three read-only tools can see the whole organisation. Set PILOT_TRACE=1 before starting the API and worker for local OpenTelemetry console spans. Treat traces as sensitive.
+The optional foreground scheduler is `ops/sync-loop.sh` every six hours. Point a trusted local MCP client's stdio command to the absolute path of `ops/private` with argument `mcp_server`. Pass a valid session token from POST /auth/login as PILOT_MCP_SESSION through a protected environment. Read-only calls check session validity and organisation scope. Set PILOT_TRACE=1 before starting the API and worker for local OpenTelemetry console spans. Treat traces as sensitive.
 
 ## Verification
 
@@ -87,7 +91,6 @@ ops/test.sh
 (cd frontend && npm test && npm run private)
 python -m playwright install chromium --only-shell
 python tests/browser.py
-python tests/mcp_smoke.py
 ops/restore-check.sh
 ```
 
@@ -106,6 +109,6 @@ See [evaluation](docs/evaluation.md) and [release operations](docs/release.md).
 * TED sync requests three batches of 30 German IT notices by default. Authenticated analysts can set `POST /sync?pages=5&start_page=1` for up to ten batches. Starting at page one uses a cursor for multiple batches. Later starting pages use numbered pagination, which can overlap when notices share a publication date. Each sync refreshes recognised TED records, preserves amendment references and skips unchanged entries. This is a bounded window. Check older notices and amendments directly on TED.
 * A Berlin deadline appears only for one date and one time with an explicit offset and no more than one lot. Verify the deadline in the original notice. TED search can flatten several lots into separate lists.
 * PDF extraction can miss images on pages that already have text and can lose table structure. OCR runs on textless pages when installed. Incomplete extraction blocks a bid decision. Upload trusted PDFs only. There is no hardened parser sandbox or malware scanner.
-* Semantic search indexes on demand. Requirement extraction uses deterministic rules. Answers default to retrieved text. Optional local Ollama selects an exact quote. The API rejects quotes absent from the selected passage. This checks verbatim support, not relevance. No paid API is required.
+* Semantic search indexes on demand. Rules scan extracted text alongside optional local model suggestions. Answers default to retrieved text. Optional local Ollama selects an exact quote. The API rejects quotes absent from the selected passage. This checks verbatim support, not relevance. No paid API is required.
 * Qdrant is loopback-only and stores vectors in a local volume. Private PostgreSQL stores sensitive text, company records and report history. The private app is outside the release image. Never expose its ports publicly.
 * The demo API permits local test writes. The optional Caddy configuration restricts remote access to authenticated reads. Keep it synthetic.

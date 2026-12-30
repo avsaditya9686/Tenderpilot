@@ -1,6 +1,6 @@
-"""Single-company private API. Never included in the demo image."""
+"""Authenticated private API. Never included in the demo image."""
 
-import os, secrets
+import os, re
 from datetime import datetime, timezone, date
 from typing import Literal
 import httpx
@@ -11,7 +11,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from backend.main import app
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from backend import main
+from backend.identity import router, scoped_db, identify, log
+from backend.workspace_models import TenderOwner
+from backend.schemas import TenderCreate, TenderResponse
+from backend.database import SessionLocal
 from backend.database import get_db
 from backend.models import Company, Tender, Document
 from backend.workspace_models import Run, NoticeSource
@@ -19,11 +25,41 @@ from backend.evidence import ROOT, ingest, retrieve, chunks, cite
 from backend.ted_sync import sync_german_tenders
 from backend.telemetry import setup
 
+app = FastAPI(openapi_url=None)
+app.dependency_overrides[get_db] = scoped_db
+app.include_router(router)
+app.get("/health")(main.health_check)
+app.get("/tenders", response_model=list[TenderResponse])(main.get_all_tenders)
+app.get("/tenders/search", response_model=list[TenderResponse])(main.search_tenders)
+app.get("/tenders/{tender_id}", response_model=TenderResponse)(main.get_tender)
+app.get("/tenders/{tender_id}/documents")(main.get_tender_documents)
+
+
+@app.post("/tenders", response_model=TenderResponse, status_code=201)
+def create(data: TenderCreate, db: Session = Depends(get_db)):
+    # Local records never occupy TED's global publication namespace.
+    item = Tender(**data.model_dump(exclude={"notice_id", "source_url"}))
+    db.add(item)
+    db.flush()
+    db.add(TenderOwner(tender_id=item.id, org=db.info["identity"].org))
+    db.commit()
+    return item
+
+
 setup()
 FastAPIInstrumentor.instrument_app(app)
-tokens = {role: os.environ[role + "_TOKEN"] for role in ("ANALYST", "REVIEWER")}
-if len(set(tokens.values())) != 2 or min(map(len, tokens.values())) < 32:
-    raise RuntimeError("Two distinct role tokens required")
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return JSONResponse(
+        {
+            "detail": "Invalid fields. Use a valid username and 15–256 character password for sign-in."
+            if request.url.path.startswith("/auth/")
+            else "Invalid input"
+        },
+        422,
+    )
 
 
 @app.middleware("http")
@@ -31,26 +67,34 @@ async def authorize(request: Request, call_next):
     path = request.url.path
     if path.startswith("/ui/") or path == "/health":
         return await call_next(request)
-    role = next(
-        (
-            r
-            for r, t in tokens.items()
-            if secrets.compare_digest(
-                request.headers.get("Authorization", "").encode(),
-                ("Bearer " + t).encode(),
-            )
-        ),
-        None,
-    )
-    if not role:
-        return JSONResponse({"detail": "Sign in with a workspace key"}, 401)
-    if request.method != "GET":
-        required = "REVIEWER" if path.rstrip("/").endswith("/decision") else "ANALYST"
-        if role != required or request.method == "DELETE":
-            return JSONResponse({"detail": "Access denied"}, 403)
-    request.state.role = role
+    if path not in ("/auth/login", "/auth/register"):
+        value = request.headers.get("Authorization", "")
+        if not value.startswith("Bearer "):
+            return JSONResponse({"detail": "Sign in first"}, 401)
+        request.state.token = value[7:]
+        with SessionLocal() as db:
+            try:
+                user = identify(db, request.state.token)
+            except HTTPException as exc:
+                return JSONResponse({"detail": exc.detail}, 401)
+            request.state.user = user
+            request.state.role = user.role
+            if request.method != "GET" and path not in (
+                "/auth/logout",
+                "/auth/password",
+            ):
+                expected = (
+                    "REVIEWER"
+                    if re.fullmatch(r"/runs/\d+/decision", path)
+                    else "ANALYST"
+                )
+                if user.role != expected:
+                    log(db, user, "denied", request.method)
+                    db.commit()
+                    return JSONResponse({"detail": "Access denied"}, 403)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -73,9 +117,10 @@ def require(db, model, key):
 
 @app.get("/profile")
 def profile(request: Request, db: Session = Depends(get_db)):
-    c = db.get(Company, 1)
+    c = db.get(Company, request.state.user.org)
     return dict(
         role=request.state.role,
+        username=request.state.user.username,
         name=c.name if c else "",
         capabilities=c.capabilities if c else "",
     )
@@ -83,7 +128,9 @@ def profile(request: Request, db: Session = Depends(get_db)):
 
 @app.put("/profile")
 def save(data: Profile, db: Session = Depends(get_db)):
-    db.merge(Company(id=1, **data.model_dump()))
+    user = db.info["identity"]
+    db.merge(Company(id=user.org, **data.model_dump()))
+    log(db, user, "profile_updated")
     db.commit()
     return data
 
@@ -112,6 +159,8 @@ async def upload(
     db: Session = Depends(get_db),
 ):
     require(db, Tender, tid)
+    if not name.lower().endswith(".pdf") or re.search(r"[\\/\x00-\x1f]", name):
+        raise HTTPException(422, "Expected a plain PDF filename")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > 12_000_000:
@@ -127,8 +176,12 @@ async def upload(
 @app.get("/pdf/{did}")
 def original(did: int, db: Session = Depends(get_db)):
     doc = require(db, Document, did)
+    if not re.fullmatch("[0-9a-f]{64}", doc.content_hash or ""):
+        raise HTTPException(404, "PDF unavailable")
+    log(db, db.info["identity"], "download", did)
+    db.commit()
     path = ROOT / (str(doc.content_hash) + ".pdf")
-    if not path.is_file():
+    if path.is_symlink() or not path.is_file():
         raise HTTPException(404, "PDF unavailable")
     return FileResponse(path, media_type="application/pdf", filename=doc.filename)
 
@@ -188,7 +241,7 @@ def ask(
 
 def snapshot(db, tid):
     tender = require(db, Tender, tid)
-    c = require(db, Company, 1)
+    c = require(db, Company, db.info["identity"].org)
     return {
         "title": tender.title,
         "source": provenance(tid, db),
@@ -204,8 +257,11 @@ def enqueue(tid: int, db: Session = Depends(get_db)):
     data = snapshot(db, tid)
     if not data["evidence"]:
         raise HTTPException(422, "Upload a readable PDF first")
-    run = Run(tender_id=tid, snapshot=data)
+    user = db.info["identity"]
+    run = Run(org=user.org, author=user.username, tender_id=tid, snapshot=data)
     db.add(run)
+    db.flush()
+    log(db, user, "submitted", run.id)
     db.commit()
     return {"id": run.id}
 
@@ -216,6 +272,7 @@ def history(tid: int, db: Session = Depends(get_db)):
         dict(
             id=r.id,
             status=r.status,
+            author=r.author,
             stage=r.stage,
             attempts=r.attempts,
             report=r.report,
@@ -241,7 +298,7 @@ def current(db, rid):
     if (
         not r
         or r.status != "review"
-        or {k: v for k, v in r.snapshot.items() if k != "proofs"}
+        or {k: v for k, v in r.snapshot.items() if k not in ("proofs", "insights")}
         != snapshot(db, r.tender_id)
         or db.scalar(select(Run.id).where(Run.tender_id == r.tender_id, Run.id > rid))
     ):
@@ -261,8 +318,16 @@ def attach(rid: int, data: list[Proof], db: Session = Depends(get_db)):
         {**p.model_dump(mode="json"), "source": c, "parent": rid}
         for p, c in zip(data, clauses)
     ]
-    run = Run(tender_id=old.tender_id, snapshot={**old.snapshot, "proofs": proofs})
+    user = db.info["identity"]
+    run = Run(
+        org=user.org,
+        author=user.username,
+        tender_id=old.tender_id,
+        snapshot={**old.snapshot, "proofs": proofs, "insights": old.report["insights"]},
+    )
     db.add(run)
+    db.flush()
+    log(db, user, "submitted", run.id)
     db.commit()
     return {"id": run.id}
 
@@ -274,6 +339,7 @@ def report(rid: int, db: Session = Depends(get_db)):
         id=rid,
         stage=r.stage,
         status=r.status,
+        author=r.author,
         report=r.report,
         decision=r.decision,
         attempts=r.attempts,
@@ -283,9 +349,16 @@ def report(rid: int, db: Session = Depends(get_db)):
 @app.post("/runs/{rid}/decision")
 def decide(rid: int, data: Decision, db: Session = Depends(get_db)):
     r = current(db, rid)
+    user = db.info["identity"]
+    if user.role != "REVIEWER" or not r.author or r.author == user.username:
+        raise HTTPException(403, "Independent named review required")
     if data.outcome == "bid":
         if r.snapshot.get("partial"):
             raise HTTPException(409, "Resolve unreadable pages first")
+        if r.report.get("conflicts") or r.report.get("warnings"):
+            raise HTTPException(
+                409, "Resolve flagged source conflicts or embedded instructions first"
+            )
         checks = r.report["eligibility"]
         if not checks or any(
             c["status"] != "met"
@@ -296,10 +369,11 @@ def decide(rid: int, data: Decision, db: Session = Depends(get_db)):
             raise HTTPException(409, "Resolve all mandatory evidence first")
     r.decision = {
         **data.model_dump(),
-        "actor": "REVIEWER",
+        "actor": user.username,
         "time": datetime.now(timezone.utc).isoformat(),
         "version": rid,
     }
+    log(db, user, "decision." + data.outcome, rid)
     r.status = "closed"
     db.commit()
     return r.decision

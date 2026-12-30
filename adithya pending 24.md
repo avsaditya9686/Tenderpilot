@@ -1,5 +1,7 @@
 # TenderPilot DE — Adithya’s pending checklist
 
+**30 December 2026 · Local feature branch** — The private desk now uses named accounts and company-scoped records. Optional local AI suggests source passages for review. See [setup and limits](README.md). The public demo is unchanged. Earlier results below describe the previous release.
+
 **Updated 27 December 2026** · [Project status](PROJECT_STATUS.md) · [Setup and login](README.md) · [Release runbook](docs/release.md)
 
 **Next step** — Review trial credit usage in the [Railway dashboard](https://railway.com/project/18bea7a4-73b0-436b-8eb5-e706566bcdf9). Decide how long to keep the public demo online before credits expire.
@@ -43,7 +45,8 @@
 ### 4. Validate and prepare the private workspace
 
 - [ ] Use unseen bilingual documents to measure retrieval recall, citation accuracy, mandatory clause recall, unsupported claims and workflow completion. Compare the workflow with a single-agent baseline and publish results in [evaluation notes](docs/evaluation.md).
-- [ ] Replace shared role keys with individual accounts, permission checks and an audit trail. Isolate uploaded files and enforce the agreed retention policy.
+- [x] Add named accounts, scoped access, audit history and manual case removal locally.
+- [ ] Invite a separate reviewer, set retention and backup expiry, and validate the model on permitted real tenders.
 - [ ] Add production monitoring, alerts and load tests. Measure latency, memory and model costs before sizing the private deployment.
 - [ ] Test migrations on a database copy. Verify private database and PDF recovery, vector index rebuilding and rollback.
 - [ ] Package and deploy the private workspace separately after access controls and recovery tests pass. Verify the full analyst-to-reviewer workflow on the target host.

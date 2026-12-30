@@ -28,11 +28,14 @@ from hashlib import sha256
 import sys
 from backend.database import SessionLocal
 from backend.models import Document
+from backend.workspace_models import DocumentOwner
 from sqlalchemy import select
 with SessionLocal() as db:
     for d in db.scalars(select(Document)):
         data=(Path(sys.argv[1])/(d.content_hash+".pdf")).read_bytes()
-        if sha256(f"{d.tender_id}:".encode()+data).hexdigest()!=d.content_hash:
+        org=db.get(DocumentOwner,d.id).org
+        prefix=str(d.tender_id) if org==1 else f"{org}:{d.tender_id}"
+        if sha256(f"{prefix}:".encode()+data).hexdigest()!=d.content_hash:
             raise RuntimeError(f"Backup mismatch for document {d.id}")
 PY
 python -m alembic current

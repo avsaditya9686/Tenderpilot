@@ -1,5 +1,7 @@
 # TenderPilot DE — project handoff
 
+**30 December 2026 · Local feature branch** — The private desk now uses named accounts and company-scoped records. Optional local AI suggests source passages for review. See [setup and limits](README.md). The public demo is unchanged. Earlier results below describe the previous release.
+
 **27 December 2026** · [Pull request #1](https://github.com/avsaditya9686/Tenderpilot/pull/1) · [Adithya’s checklist](adithya%20pending%2024.md)
 
 The local pilot supports an analyst and a reviewer from tender discovery through a recorded decision. The [public Railway demo](https://tenderpilot-production-0b6f4c62.up.railway.app/ui/) serves five synthetic notices. The private workspace remains local. No workflow submits a bid.
@@ -10,7 +12,7 @@ The local pilot supports an analyst and a reviewer from tender discovery through
 | --- | --- |
 | Demo | React and TypeScript search page backed by FastAPI and PostgreSQL 17 with pgvector. The demo uses synthetic data and a separate Docker volume. |
 | Discovery | TED import for German IT and software notices, duplicate detection, search, pagination and an optional six-hour sync loop. |
-| Private workspace | Company profile, separate analyst and reviewer keys, PDF uploads, page-aware text extraction, local file storage and Alembic migrations. |
+| Private workspace | Company profile, invitation-based analyst and reviewer accounts, PDF uploads, page-aware text extraction, local file storage and Alembic migrations. |
 | Document search | Keyword search and multilingual MiniLM embeddings with Qdrant. Results include original passages, filenames and page numbers. |
 | Assessment | A background worker runs rule-based LangGraph branches for requirements, capabilities and risk. Reports distinguish mandatory clauses and preferences, flag missing or expired evidence and preserve earlier versions. |
 | Review | Analysts attach evidence references. Reviewers record a reason for bid, no-bid or revision on the latest version. Reports download as JSON. |
@@ -48,7 +50,7 @@ The local pilot supports an analyst and a reviewer from tender discovery through
 ## Engineering work still open
 
 - Validate complex tables and mixed-content pages, independently evaluate model answers, and confirm amendments and ambiguous lot deadlines against original notices.
-- Evaluate retrieval, extraction, citations and latency on held-out documents. Add production monitoring, individual accounts, upload isolation and tested private backups before shared use.
+- Evaluate retrieval, extraction, citations and latency on held-out documents. Add production monitoring, upload isolation and tested private backups before shared use.
 
 ## How to try it
 
